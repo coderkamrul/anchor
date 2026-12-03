@@ -553,7 +553,7 @@ export default function Viewport() {
           candidate.includes("paper-paste-start") ||
           candidate.includes("data-embed=") ||
           looksLikeHtml(candidate) ||
-          (candidate.startsWith("<") && (candidate.includes("<div") || candidate.includes("<section") || candidate.includes("<nav") || candidate.includes("<header") || candidate.includes("<footer") || candidate.includes("<main") || candidate.includes("<article")))
+          (candidate.startsWith("<") && /<(?:div|section|nav|header|footer|main|article|aside|table|form|button|style|picture|details|dialog|ul|ol)\b/i.test(candidate))
         ) {
           html = candidate;
           payload = extractCanvasClipboardPayload(html);
@@ -567,12 +567,7 @@ export default function Viewport() {
           html.includes("paper-snapshot") ||
           html.includes("paper-paste-start") ||
           html.includes("data-embed=") ||
-          html.includes("<header") ||
-          html.includes("<section") ||
-          html.includes("<nav") ||
-          html.includes("<div") ||
-          html.includes("<footer") ||
-          html.includes("<main"));
+          /<(?:header|section|nav|div|footer|main|aside|table|form|button|style|article|ul|ol|figure|picture|hr)\b/i.test(html));
 
       if (!payload && isFormattedHtml) {
         let htmlPayload = null;

@@ -6,7 +6,7 @@ import assert from "node:assert";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  classifyClipboard, looksLikeSvg, extractPaperHtml,
+  classifyClipboard, looksLikeSvg, looksLikeHtml, extractPaperHtml,
   parseStyleAttribute, parseColor, parseGradient, parseBorders,
   collapseWhitespace, isBigPaste,
   parseHtmlFragment, flattenElements, parseStyleAttribute as parseStyle,
@@ -442,6 +442,40 @@ test("button text centering & computed styles fidelity (native button, paper tag
   assert.equal(resGroup.position.absolute, false);
   assert.equal(resSpan.layout.mode, "flex");
   assert.equal(resSpan.position.absolute, false);
+
+  // 4. Universal HTML elements (<style>, <hr>, checkbox/radio, <picture>/<source>, <table>/<tr>, <iframe>) & CSS props
+  const styleSnippet = `
+    <style>
+      .card-shell { background-color: #111111; border-radius: 12px; padding: 16px; color: #ffffff; }
+    </style>
+    <div class="card-shell">
+      <hr>
+      <input type="checkbox" checked>
+      <input type="radio">
+      <picture><source srcset="https://example.com/x.webp"><img src="https://example.com/a.png" style="object-fit:contain;width:40px;height:40px"></picture>
+      <table><tbody><tr><td>Cell A</td><td>Cell B</td></tr></tbody></table>
+      <iframe src="https://example.com"></iframe>
+    </div>
+  `.trim();
+  assert.equal(looksLikeHtml(styleSnippet), true);
+  const fullRes = convertHtml(styleSnippet);
+  for (const n of fullRes.all) formatNodeForCanvasTool(n);
+  const card = fullRes.roots[0];
+  assert.equal(card.style.fill.color, "#111111");
+  assert.equal(card.style.radius, 12);
+  const hrNode = fullRes.all.find((n) => n.name === "Divider");
+  assert.ok(hrNode && hrNode.h === 1);
+  const cbNode = fullRes.all.find((n) => n.name === "Checkbox");
+  assert.ok(cbNode && cbNode.w === 16 && cbNode.h === 16 && cbNode.style.fill.color === "#0D99FF");
+  const radioNode = fullRes.all.find((n) => n.name === "Radio");
+  assert.ok(radioNode && radioNode.style.radius === 9999);
+  const picImg = fullRes.all.find((n) => n.type === "image");
+  assert.ok(picImg && picImg.image.fit === "contain");
+  assert.equal(fullRes.all.some((n) => n.name === "source"), false);
+  const trNode = fullRes.all.find((n) => n.layout?.mode === "flex" && n.layout.direction === "row");
+  assert.ok(trNode, "table <tr> becomes flex row");
+  const iframeNode = fullRes.all.find((n) => n.iframePlaceholder);
+  assert.ok(iframeNode && iframeNode.name === "Embed");
 });
 
 for (const run of checks) await run();
