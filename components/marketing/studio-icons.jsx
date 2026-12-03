@@ -415,3 +415,128 @@ export function TerminalStatusDot() {
     </svg>
   );
 }
+
+export function InspectorCornerLockIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
+      <path d="M9.5 2.5L6 4.5V3H4.5C3.119 3 2 4.119 2 5.5V8H1V5.5C1 3.567 2.567 2 4.5 2H6V0.5L9.5 2.5Z" fill="currentColor" />
+      <rect x="5.5" y="6.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function InspectorFlipIcon({ vertical = false }) {
+  return (
+    <svg
+      width="12"
+      height="14"
+      viewBox="0 0 14 16"
+      className={`shrink-0 ${vertical ? "rotate-90" : ""}`}
+      aria-hidden="true"
+    >
+      <path d="M1.5 12.5H5.5V3.5L1.5 12.5Z" fill="none" stroke="currentColor" strokeLinejoin="round" />
+      <path d="M12.5 12.5H8.5V3.5L12.5 12.5Z" fill="none" stroke="currentColor" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function InspectorArrowIcon({ vertical = false }) {
+  return (
+    <svg
+      width="9"
+      height="9"
+      viewBox="0 0 9 9"
+      className={`shrink-0 ${vertical ? "rotate-90" : ""}`}
+      aria-hidden="true"
+    >
+      <path
+        d="M0.5 4.5H8.4M8.4 4.5L5.3 1.169M8.4 4.5L5.3 7.83"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function InspectorFlexGapIcon() {
+  return (
+    <svg width="12" height="11" viewBox="0 0 13 12" className="shrink-0 rotate-90" aria-hidden="true">
+      <rect x="0.5" y="1.5" width="3" height="9" rx="0.5" fill="none" stroke="currentColor" />
+      <rect x="9.5" y="1.5" width="3" height="9" rx="0.5" fill="none" stroke="currentColor" />
+      <line x1="6.5" y1="0" x2="6.5" y2="12" stroke="currentColor" />
+    </svg>
+  );
+}
+
+export function InspectorSlidersIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" className="shrink-0" aria-hidden="true">
+      <path d="M3 9.5H2V12H3V9.5Z" fill="currentColor" />
+      <path d="M10 6.5H9V12H10V6.5Z" fill="currentColor" />
+      <path d="M10 0H9V2.5H10V0Z" fill="currentColor" />
+      <path d="M3 0H2V5.5H3V0Z" fill="currentColor" />
+      <path d="M2.5 9.5C3.604 9.5 4.5 8.605 4.5 7.5C4.5 6.396 3.604 5.5 2.5 5.5C1.395 5.5 0.5 6.396 0.5 7.5C0.5 8.605 1.395 9.5 2.5 9.5Z" fill="none" stroke="currentColor" />
+      <path d="M9.5 6.5C10.604 6.5 11.499 5.605 11.499 4.5C11.499 3.396 10.604 2.5 9.5 2.5C8.395 2.5 7.5 3.396 7.5 4.5C7.5 5.605 8.395 6.5 9.5 6.5Z" fill="none" stroke="currentColor" />
+    </svg>
+  );
+}
+
+export function InspectorPadIcon({ axis = "x" }) {
+  if (axis === "all") {
+    return (
+      <svg width="11" height="11" viewBox="0 0 12 12" className="shrink-0" aria-hidden="true">
+        <rect x="0.5" y="0.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" />
+        <rect x="3.5" y="3.5" width="5" height="5" fill="none" stroke="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" className="shrink-0" aria-hidden="true">
+      <rect x="0.5" y="0.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" />
+      {axis === "x" ? (
+        <>
+          <line x1="3.5" y1="3" x2="3.5" y2="9" stroke="currentColor" />
+          <line x1="8.5" y1="3" x2="8.5" y2="9" stroke="currentColor" />
+        </>
+      ) : (
+        <>
+          <line x1="3" y1="3.5" x2="9" y2="3.5" stroke="currentColor" />
+          <line x1="3" y1="8.5" x2="9" y2="8.5" stroke="currentColor" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function InspectorUnlinkIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" className="shrink-0" aria-hidden="true">
+      <path
+        d="M3.145 6.026L1.757 7.414C0.976 8.195 0.976 9.461 1.757 10.242C2.538 11.023 3.804 11.023 4.585 10.242L5.973 8.854L6.68 9.561L5.293 10.949C4.122 12.12 2.222 12.12 1.05 10.949C-0.121 9.778 -0.121 7.878 1.05 6.707L2.438 5.319L3.145 6.026ZM6.707 1.05C7.878 -0.122 9.778 -0.122 10.95 1.05C12.121 2.222 12.121 4.122 10.95 5.293L9.561 6.681L8.854 5.974L10.243 4.586C11.024 3.805 11.024 2.538 10.243 1.757C9.462 0.976 8.195 0.976 7.414 1.757L6.025 3.145L5.318 2.438L6.707 1.05Z"
+        fill="currentColor"
+      />
+      <path d="M1.5 1.5L10.5 10.5" fill="none" stroke="currentColor" />
+    </svg>
+  );
+}
+
+export function InspectorStrokeWeightIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
+      <path d="M2 3V4H14V3H2ZM2 6V8H14V6H2ZM2 10V13H14V10H2Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function InspectorFourDotsIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 11 11" className="shrink-0" aria-hidden="true">
+      <circle cx="2.5" cy="2.5" r="2" fill="none" stroke="currentColor" />
+      <circle cx="8.5" cy="2.5" r="2" fill="none" stroke="currentColor" />
+      <circle cx="8.5" cy="8.5" r="2" fill="none" stroke="currentColor" />
+      <circle cx="2.5" cy="8.5" r="2" fill="none" stroke="currentColor" />
+    </svg>
+  );
+}

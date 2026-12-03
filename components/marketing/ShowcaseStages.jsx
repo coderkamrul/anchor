@@ -77,11 +77,10 @@ function AnchorDesktopFrame({
                 type="button"
                 aria-label="Toggle Terminal"
                 onClick={onToggleTerminal}
-                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${
-                  terminalOpen
-                    ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
-                    : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
-                }`}
+                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${terminalOpen
+                  ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
+                  : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
+                  }`}
               >
                 &gt;_
               </button>
@@ -100,11 +99,10 @@ function AnchorDesktopFrame({
                 type="button"
                 aria-label="Toggle Code Editor"
                 onClick={onToggleCode}
-                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${
-                  codeOpen
-                    ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
-                    : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
-                }`}
+                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${codeOpen
+                  ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
+                  : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
+                  }`}
               >
                 &lt;/&gt;
               </button>
@@ -139,11 +137,10 @@ function FloatingCodeWindow({ filename, lines, activeLine = -1 }) {
         {lines.map((line, i) => (
           <div
             key={`${i}-${line}`}
-            className={`px-1.5 ${
-              i === activeLine
-                ? "border-l-2 border-[#4C8EEF] bg-[#4C8EEF]/10 text-[#111] dark:text-white"
-                : ""
-            }`}
+            className={`px-1.5 ${i === activeLine
+              ? "border-l-2 border-[#4C8EEF] bg-[#4C8EEF]/10 text-[#111] dark:text-white"
+              : ""
+              }`}
           >
             {line}
           </div>
@@ -335,9 +332,8 @@ export function RealDataStage() {
                 <div
                   key={row.num}
                   onClick={() => setSelectedIdx(idx)}
-                  className={`grid cursor-pointer grid-cols-[28px_1.4fr_1fr_90px_54px] items-center gap-3 px-5 py-2 transition-colors ${
-                    isSelected ? "bg-[#4C8EEF]/14" : "hover:bg-white/[0.03]"
-                  }`}
+                  className={`grid cursor-pointer grid-cols-[28px_1.4fr_1fr_90px_54px] items-center gap-3 px-5 py-2 transition-colors ${isSelected ? "bg-[#4C8EEF]/14" : "hover:bg-white/[0.03]"
+                    }`}
                 >
                   <span className="font-mono text-[11px] text-[#8F96A6] tabular-nums">
                     {row.num}

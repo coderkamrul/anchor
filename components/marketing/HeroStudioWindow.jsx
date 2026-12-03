@@ -13,10 +13,19 @@ import {
   DashboardGridIcon,
   DownCaretIcon,
   InspectorAngleIcon,
+  InspectorArrowIcon,
   InspectorCheckerIcon,
+  InspectorCornerLockIcon,
   InspectorDropIcon,
   InspectorExpandIcon,
   InspectorEyeIcon,
+  InspectorFlexGapIcon,
+  InspectorFlipIcon,
+  InspectorFourDotsIcon,
+  InspectorPadIcon,
+  InspectorSlidersIcon,
+  InspectorStrokeWeightIcon,
+  InspectorUnlinkIcon,
   LayerKindIcon,
   MinusGlyph,
   PageDocLayerIcon,
@@ -407,104 +416,208 @@ export default function HeroStudioWindow() {
             </div>
           </div>
 
-          {/* Right Inspector Panel */}
-          <aside className="hidden w-[240px] shrink-0 flex-col border-l border-black/[0.08] bg-[#F5F5F2] text-[11px] text-[#222] xl:flex dark:border-white/[0.08] dark:bg-[#17171A] dark:text-[#E5E5EA]">
+          {/* Right Inspector Panel (1:1 architectural inspector chrome) */}
+          <aside className="hidden w-[264px] shrink-0 flex-col justify-between overflow-hidden border-l border-black/[0.08] bg-[#F5F5F2] text-[11px] text-[#222] xl:flex dark:border-white/[0.08] dark:bg-[#1C1C1F] dark:text-[#EFEFE4]">
             {/* Collaborators + Zoom + Copy link */}
-            <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="flex items-center justify-between">
+            <div className="border-b border-black/[0.08] px-3 py-1.5 dark:border-white/[0.08]">
+              <div className="flex items-center justify-between py-0.5">
                 <div className="flex items-center">
                   {SHOWCASE_AVATARS.map((person, i) => (
                     <img
                       key={person.name}
                       src={person.src}
                       alt={person.name}
-                      className={`h-[22px] w-[22px] rounded-full object-cover ring-2 ring-[#F5F5F2] dark:ring-[#17171A] ${
-                        i > 0 ? "-ml-1.5" : ""
+                      className={`h-[21px] w-[21px] rounded-full object-cover ring-2 ring-[#F5F5F2] dark:ring-[#1C1C1F] ${
+                        i > 0 ? "-ml-1" : ""
                       }`}
                     />
                   ))}
                   <AgentAvatarBadge />
                 </div>
-                <span className="font-mono text-[11px] text-[#666] dark:text-[#8E8E93]">
+                <span className="text-[11px] font-medium text-[#666] dark:text-[#98989F]">
                   71%
                 </span>
               </div>
 
-              <div className="mt-2 flex h-[24px] items-center justify-center gap-1.5 rounded-[5px] bg-white font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#232328] dark:text-[#EFEFE4]">
+              <div className="mt-1 flex h-[22px] items-center justify-center gap-1.5 rounded-[5px] bg-white font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#27272B] dark:text-[#EFEFE4] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
                 <span>Copy link</span>
-                <span className="font-mono text-[10px] text-[#888] dark:text-[#8E8E93]">
-                  Cmd+L
-                </span>
+                <span className="text-[#888] dark:text-[#8E8E93]">⌘ L</span>
               </div>
             </div>
 
-            {/* Layout coords */}
-            <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 flex items-center justify-between font-medium">
+            {/* Layout + Flex section */}
+            <div className="border-b border-black/[0.08] px-3 py-1.5 dark:border-white/[0.08]">
+              <div className="mb-1 flex h-[20px] items-center justify-between font-medium">
                 <span className="inline-flex items-center gap-1">
                   <span>Layout</span>
                   <DownCaretIcon />
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#4C8EEF]">
-                  <span>{step.selection.name}</span>
+                <span className="text-[#666] dark:text-[#A1A1AA]">
                   <InspectorExpandIcon />
                 </span>
               </div>
 
+              {/* X / Y / Angle */}
               <div className="grid grid-cols-3 gap-1.5">
-                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="text-[#888]">X</span>
-                  <span>{step.selection.x}</span>
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-1 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[22px] items-center justify-center font-medium text-[#888] dark:text-[#8E8E93]">
+                    X
+                  </span>
+                  <span className="truncate font-mono text-[11px]">
+                    {step.selection.x}
+                  </span>
                 </div>
-                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="text-[#888]">Y</span>
-                  <span>{step.selection.y}</span>
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-1 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[22px] items-center justify-center font-medium text-[#888] dark:text-[#8E8E93]">
+                    Y
+                  </span>
+                  <span className="truncate font-mono text-[11px]">
+                    {step.selection.y}
+                  </span>
                 </div>
-                <div className="flex h-[24px] items-center gap-1 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="text-[#888]">
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-1 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
                     <InspectorAngleIcon />
                   </span>
-                  <span>0 deg</span>
+                  <span className="truncate font-mono text-[11px]">0°</span>
                 </div>
               </div>
 
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="text-[#888]">W</span>
-                    <span>{step.selection.w}</span>
+              {/* W / H / Aspect + Flip group */}
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[20px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[20px] items-center justify-center font-medium text-[#888] dark:text-[#8E8E93]">
+                    W
                   </span>
-                  <span className="text-[#888]">
+                  <span className="truncate font-mono text-[11px]">
+                    {step.selection.w}
+                  </span>
+                  <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
                     <DownCaretIcon />
                   </span>
                 </div>
-                <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="text-[#888]">H</span>
-                    <span>{step.selection.h}</span>
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[20px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[20px] items-center justify-center font-medium text-[#888] dark:text-[#8E8E93]">
+                    H
                   </span>
-                  <span className="text-[#888]">
+                  <span className="truncate font-mono text-[11px]">
+                    {step.selection.h}
+                  </span>
+                  <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
                     <DownCaretIcon />
                   </span>
+                </div>
+                <div className="grid h-[22px] grid-cols-3 divide-x divide-black/[0.08] overflow-hidden rounded-[5px] bg-white text-[#777] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:divide-white/[0.08] dark:bg-[#27272B] dark:text-[#A1A1AA]">
+                  <div className="flex items-center justify-center">
+                    <InspectorCornerLockIcon />
+                  </div>
+                  <div className="flex items-center justify-center">
+                    <InspectorFlipIcon />
+                  </div>
+                  <div className="flex items-center justify-center">
+                    <InspectorFlipIcon vertical />
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#666] dark:text-[#98989F]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-[4px] bg-white text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#27272C] dark:text-[#EFEFE4]">
+              {/* Flex subsection */}
+              <div className="mt-1.5">
+                <div className="flex h-[18px] items-center justify-between font-medium">
+                  <span>Flex</span>
+                  <span className="text-[#666] dark:text-[#A1A1AA]">
+                    <MinusGlyph />
+                  </span>
+                </div>
+
+                <div className="mt-1 grid grid-cols-[1fr_1fr_auto] items-start gap-1.5">
+                  {/* Direction + Gap */}
+                  <div className="flex flex-col gap-1">
+                    <div className="grid h-[22px] grid-cols-2 rounded-[6px] bg-black/[0.06] p-0.5 dark:bg-[#141416]">
+                      <div className="flex items-center justify-center rounded-[4px] text-[#777] dark:text-[#787880]">
+                        <InspectorArrowIcon />
+                      </div>
+                      <div className="flex items-center justify-center rounded-[4px] bg-white text-[#111] shadow-xs dark:bg-[#2E2E33] dark:text-[#EFEFE4]">
+                        <InspectorArrowIcon vertical />
+                      </div>
+                    </div>
+                    <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                      <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                        <InspectorFlexGapIcon />
+                      </span>
+                      <span className="font-mono text-[11px]">0</span>
+                      <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
+                        <DownCaretIcon />
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3x3 Alignment Matrix */}
+                  <div className="grid h-[48px] grid-cols-3 grid-rows-3 rounded-[4px] bg-white p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                    {Array.from({ length: 9 }).map((_, dotIdx) => (
+                      <div
+                        key={dotIdx}
+                        className="flex items-center justify-center"
+                      >
+                        <span
+                          className={`h-[2px] w-[2px] rounded-full ${
+                            dotIdx === 0
+                              ? "bg-[#4C8EEF]"
+                              : "bg-[#888]/65 dark:bg-[#8E8E93]/70"
+                          }`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Flex sliders toggle */}
+                  <div className="flex h-[18px] w-4 items-center justify-center pt-0.5 text-[#777] dark:text-[#A1A1AA]">
+                    <InspectorSlidersIcon />
+                  </div>
+                </div>
+
+                {/* Padding X / Y */}
+                <div className="mt-1 grid grid-cols-[1fr_1fr_auto] items-center gap-1.5">
+                  <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                    <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                      <InspectorPadIcon axis="x" />
+                    </span>
+                    <span className="font-mono text-[11px]">0</span>
+                    <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
+                      <DownCaretIcon />
+                    </span>
+                  </div>
+                  <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                    <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                      <InspectorPadIcon axis="y" />
+                    </span>
+                    <span className="font-mono text-[11px]">0</span>
+                    <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
+                      <DownCaretIcon />
+                    </span>
+                  </div>
+                  <div className="flex h-[18px] w-4 items-center justify-center text-[#777] dark:text-[#A1A1AA]">
+                    <InspectorPadIcon axis="all" />
+                  </div>
+                </div>
+
+                {/* Clip content */}
+                <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-[4px] bg-white text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#2E2E33] dark:text-[#EFEFE4]">
                     <CheckGlyph size={9} />
                   </span>
-                  <span>Clip content</span>
-                </span>
-                <span className="font-mono text-[10px]">Opt+C</span>
+                  <span className="text-[#222] dark:text-[#EFEFE4]">
+                    Clip content
+                  </span>
+                  <span className="text-[#888] dark:text-[#787880]">⌥ C</span>
+                </div>
               </div>
             </div>
 
             {/* Radius */}
-            <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 flex items-center justify-between font-medium">
+            <div className="border-b border-black/[0.08] px-3 py-1.5 dark:border-white/[0.08]">
+              <div className="mb-1 flex items-center justify-between font-medium">
                 <span>Radius</span>
-                <div className="grid grid-cols-2 gap-[2px] opacity-70">
+                <div className="grid grid-cols-2 gap-[2px] opacity-75">
                   <span className="h-[4px] w-[4px] rounded-tl-[2px] border-t border-l border-current" />
                   <span className="h-[4px] w-[4px] rounded-tr-[2px] border-t border-r border-current" />
                   <span className="h-[4px] w-[4px] rounded-bl-[2px] border-b border-l border-current" />
@@ -512,12 +625,13 @@ export default function HeroStudioWindow() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <div className="relative h-2.5 flex-1 rounded-[5px] bg-black/[0.08] dark:bg-white/[0.1]">
-                  <div className="absolute top-1/2 left-0 h-3 w-3 -translate-y-1/2 rounded-full bg-[#EFEFE4] shadow" />
+                <div className="relative flex h-[20px] flex-1 items-center">
+                  <div className="h-[10px] w-full rounded-[6px] bg-black/[0.08] dark:bg-[#2A2A2E]" />
+                  <div className="absolute left-0 h-[10px] w-[10px] rounded-[6px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.35)]" />
                 </div>
-                <div className="flex h-[22px] w-14 items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span>0</span>
-                  <span className="text-[#888]">
+                <div className="relative flex h-[22px] w-[72px] items-center rounded-[5px] bg-white px-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="font-mono text-[11px]">0</span>
+                  <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
                     <DownCaretIcon />
                   </span>
                 </div>
@@ -525,28 +639,26 @@ export default function HeroStudioWindow() {
             </div>
 
             {/* Blending */}
-            <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 flex items-center justify-between font-medium">
+            <div className="border-b border-black/[0.08] px-3 py-1.5 dark:border-white/[0.08]">
+              <div className="mb-1 flex items-center justify-between font-medium">
                 <span>Blending</span>
-                <span className="text-[#777] dark:text-[#8E8E93]">
+                <span className="text-[#777] dark:text-[#A1A1AA]">
                   <InspectorEyeIcon />
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
-                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="text-[#888]">
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
                     <InspectorCheckerIcon />
                   </span>
-                  <span>100%</span>
+                  <span className="font-mono text-[11px]">100%</span>
                 </div>
-                <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="text-[#888]">
-                      <InspectorDropIcon />
-                    </span>
-                    <span>Normal</span>
+                <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-[16px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                    <InspectorDropIcon />
                   </span>
-                  <span className="text-[#888]">
+                  <span className="truncate text-[11px]">Normal</span>
+                  <span className="absolute right-1.5 text-[#888] dark:text-[#8E8E93]">
                     <DownCaretIcon />
                   </span>
                 </div>
@@ -554,40 +666,80 @@ export default function HeroStudioWindow() {
             </div>
 
             {/* Fill */}
-            <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 flex items-center justify-between font-medium">
+            <div className="border-b border-black/[0.08] px-3 py-1.5 dark:border-white/[0.08]">
+              <div className="mb-1 flex items-center justify-between font-medium">
                 <span>Fill</span>
-                <PlusGlyph size={9} />
-              </div>
-              <div className="grid grid-cols-3 rounded-[5px] bg-black/[0.06] p-0.5 text-[10.5px] dark:bg-white/[0.06]">
-                <span className="rounded-[4px] bg-white py-0.5 text-center font-medium shadow-xs dark:bg-[#27272C]">
-                  Solid
+                <span className="text-[#666] dark:text-[#A1A1AA]">
+                  <PlusGlyph size={9} />
                 </span>
-                <span className="py-0.5 text-center text-[#777]">Gradient</span>
-                <span className="py-0.5 text-center text-[#777]">Image</span>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <div className="flex h-[24px] flex-1 items-center gap-2 rounded-[5px] bg-white px-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span className="h-3.5 w-3.5 rounded-[2px] border border-white/20 bg-[#12161F]" />
-                  <span className="rounded-[3px] bg-black/[0.06] px-1.5 py-0.5 font-mono text-[10px] dark:bg-white/[0.08]">
-                    bg-surface
+              <div className="flex items-center gap-2">
+                <div className="grid h-[22px] flex-1 grid-cols-3 rounded-[6px] bg-black/[0.06] p-0.5 text-[10.5px] dark:bg-[#141416]">
+                  <span className="flex items-center justify-center rounded-[4px] bg-white font-medium shadow-xs dark:bg-[#2E2E33] dark:text-[#EFEFE4]">
+                    Solid
+                  </span>
+                  <span className="flex items-center justify-center text-[#777] dark:text-[#787880]">
+                    Gradient
+                  </span>
+                  <span className="flex items-center justify-center text-[#777] dark:text-[#787880]">
+                    Image
                   </span>
                 </div>
-                <span className="text-[#777] dark:text-[#8E8E93]">
+                <div className="flex items-center gap-2 text-[#777] dark:text-[#A1A1AA]">
+                  <InspectorEyeIcon />
                   <MinusGlyph />
+                </div>
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <div className="relative flex h-[22px] flex-1 items-center rounded-[5px] bg-white pl-[24px] pr-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-1.5 h-[13px] w-[13px] rounded-[2px] border border-black/15 bg-[#EFEFE4] dark:border-white/20" />
+                  <span className="rounded-[4px] border border-black/10 bg-black/[0.05] px-1.5 py-[1px] text-[10.5px] font-medium dark:border-white/12 dark:bg-[#343439]">
+                    bg-light
+                  </span>
+                </div>
+                <span className="text-[#777] dark:text-[#A1A1AA]">
+                  <InspectorUnlinkIcon />
                 </span>
               </div>
             </div>
 
             {/* Outline */}
-            <div className="px-3 py-2.5">
-              <div className="mb-2 font-medium">Outline</div>
-              <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                <div className="flex items-center gap-2">
-                  <span className="h-3.5 w-3.5 rounded-[2px] border border-black/15 bg-black" />
-                  <span>000000</span>
+            <div className="px-3 py-1.5">
+              <div className="mb-1 flex items-center justify-between font-medium">
+                <span>Outline</span>
+                <span className="text-[#666] dark:text-[#A1A1AA]">
+                  <InspectorSlidersIcon />
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="grid flex-1 grid-cols-2 gap-1.5">
+                  <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                    <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                      <InspectorStrokeWeightIcon />
+                    </span>
+                    <span className="font-mono text-[11px]">1</span>
+                  </div>
+                  <div className="relative flex h-[22px] items-center rounded-[5px] bg-white pl-[22px] pr-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                    <span className="absolute left-0 flex w-[22px] items-center justify-center text-[#888] dark:text-[#8E8E93]">
+                      <InspectorPadIcon axis="all" />
+                    </span>
+                    <span className="font-mono text-[11px]">0</span>
+                  </div>
                 </div>
-                <span className="text-[#888]">8 %</span>
+                <div className="flex items-center gap-2 text-[#777] dark:text-[#A1A1AA]">
+                  <InspectorEyeIcon />
+                  <MinusGlyph />
+                </div>
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <div className="relative flex h-[22px] flex-1 items-center justify-between rounded-[5px] bg-white pl-[24px] pr-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#27272B]">
+                  <span className="absolute left-1.5 h-[13px] w-[13px] rounded-[2px] border border-black/15 bg-black dark:border-white/25" />
+                  <span>000000</span>
+                  <span className="text-[#888] dark:text-[#98989F]">8 %</span>
+                </div>
+                <span className="text-[#777] dark:text-[#A1A1AA]">
+                  <InspectorFourDotsIcon />
+                </span>
               </div>
             </div>
           </aside>
