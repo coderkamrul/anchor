@@ -415,12 +415,14 @@ test("button text centering & computed styles fidelity (native button, paper tag
       <span style="padding:0 4px;">5 files</span>
     </div>
   `;
-  const nestedRoots = parseHtmlFragment(nestedHtml);
-  const nRoot = nestedRoots[0];
-  const nGroup = nRoot.children[0];
-  const nBtn1 = nGroup.children[0];
-  const nBtn2 = nGroup.children[1];
-  const nSpan = nRoot.children[1];
+  const nestedRoots = parseHtmlFragment(nestedHtml.trim());
+  const nRoot = nestedRoots.find((r) => r.tag);
+  const nKids = (nRoot.children || []).filter((c) => typeof c.text !== "string");
+  const nGroup = nKids[0];
+  const nGroupKids = (nGroup.children || []).filter((c) => typeof c.text !== "string");
+  const nBtn1 = nGroupKids[0];
+  const nBtn2 = nGroupKids[1];
+  const nSpan = nKids[1];
   const nestedMeas = new Map([
     [nRoot, { x: 0, y: 0, w: 219, h: 36, computedDisplay: "flex" }],
     [nGroup, { x: 0, y: 0, w: 120, h: 36, computedDisplay: "flex" }],
