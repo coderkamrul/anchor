@@ -221,7 +221,7 @@ export default function HomePage() {
                             transition={{ duration: 0.16, ease: EASE }}
                             className={`flex h-12 w-12 items-center justify-center rounded-[13px] border transition-colors ${tile.fade} ${
                               isCenter
-                                ? "border-[#4C8EEF]/60 bg-[#141923] shadow-[0_12px_28px_rgba(76,142,239,0.22),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                                ? "border-[#D7D7D6] dark:border-[#323236] bg-[#14161B] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
                                 : "border-[#D7D7D6] dark:border-[#242424] bg-[#FCFCF9] dark:bg-[#131316] text-[#010101] dark:text-[#EFEFE4] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
                             }`}
                           >

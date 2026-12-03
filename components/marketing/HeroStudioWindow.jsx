@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { motion } from "motion/react";
+import React, { useEffect, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 
 const EASE = [0.22, 1, 0.36, 1];
 
@@ -15,13 +15,35 @@ const TRACKS = [
   { n: 7, title: "Static Lullaby", artist: "Hiss & Warmth", album: "Analog Sundays", dur: "6:14", hue: "#24373D" },
 ];
 
-const AGENT_LOGS = [
-  { cmd: "anchor – get_selection", detail: "Selected: Northbound (Page, Desktop)" },
-  { cmd: "anchor – create_artboard", detail: 'name: "Playlist / Desktop"  1075×649' },
-  { cmd: "anchor – write_html", detail: '→ "Agu Seguí · 10 tracks · 46 min" · Header' },
-  { cmd: "anchor – write_html", detail: "→ Row 1: Dust on the Needle — The Worn Grooves" },
-  { cmd: "anchor – write_html", detail: "→ Row 2: Crackle & Hum — Analog Hearts" },
-  { cmd: "anchor – set_text_content", detail: '→ "Vinyl Sundays" · Playlist populated' },
+const SEQUENCE_STEPS = [
+  {
+    phase: "desktop",
+    prompt: "build my playlist screen with real data",
+    lines: [
+      { tag: "anchor – get_selection", sub: "Selected: Northbound (Page, empty)" },
+      { tag: "anchor – create_artboard", sub: 'name: "Playlist / Desktop"  1075×649' },
+      { tag: "anchor – write_html", sub: '→ Navbar + "Vinyl Sundays" Header' },
+    ],
+  },
+  {
+    phase: "desktop",
+    prompt: "populate tracks from studio catalog",
+    lines: [
+      { tag: 'fetch("api.northbound.fm/sundays")', sub: '200 OK · 10 tracks · "Vinyl Sundays"' },
+      { tag: "anchor – write_html", sub: "→ Row 1..7 rendered with cover art" },
+      { tag: "anchor – write_html", sub: "→ Bottom player transport docked" },
+    ],
+  },
+  {
+    phase: "mobile",
+    prompt: "now generate the mobile screens",
+    lines: [
+      { tag: "Generating 3 mobile screens at 390×844.", sub: "" },
+      { tag: "anchor – create_artboard", sub: 'name: "Mobile / Home"  390×844' },
+      { tag: "anchor – create_artboard", sub: 'name: "Mobile / Playlist"  390×844' },
+      { tag: "anchor – create_artboard", sub: 'name: "Mobile / Library"  390×844' },
+    ],
+  },
 ];
 
 const DOC_TABS = ["Log in page", "UI V2", "Brand", "Marketing"];
@@ -33,24 +55,51 @@ const LAYER_ROWS = [
   { label: "Search Bar", indent: 32, kind: "row" },
   { label: "User Menu", indent: 32, kind: "row" },
   { label: "User Avatar", indent: 48, kind: "img" },
-  { label: "User Name", indent: 48, kind: "text" },
   { label: "Main Content", indent: 16, kind: "row" },
-  { label: "Playlist Content", indent: 32, kind: "row" },
-  { label: "Playlist Panel", indent: 48, kind: "frame" },
-  { label: "Playlist Header", indent: 64, kind: "frame" },
-  { label: "Playlist Meta", indent: 80, kind: "row" },
-  { label: "Creator Avatar", indent: 96, kind: "img" },
-  { label: "Creator Name", indent: 96, kind: "text" },
-  { label: "Playlist Stats", indent: 96, kind: "row" },
-  { label: "Track Count", indent: 112, kind: "text" },
+  { label: "Playlist Header", indent: 32, kind: "frame" },
+  { label: "Vinyl Artwork", indent: 48, kind: "img" },
+  { label: "Tracklist Stack", indent: 32, kind: "frame" },
+  { label: "Transport Bar", indent: 16, kind: "row" },
 ];
 
 /**
- * Hero product window replicating an authentic production design canvas
- * tailored strictly to Anchor branding and styling tokens.
+ * Vinyl turntable SVG illustration used inside the canvas artwork card.
+ */
+function VinylSleeveArt() {
+  return (
+    <svg viewBox="0 0 240 240" className="h-full w-full" aria-hidden="true">
+      <defs>
+        <radialGradient id="vinylGrooves" cx="45%" cy="40%" r="65%">
+          <stop offset="0%" stopColor="#263147" />
+          <stop offset="55%" stopColor="#0E131D" />
+          <stop offset="100%" stopColor="#07090F" />
+        </radialGradient>
+      </defs>
+      <rect width="240" height="240" fill="url(#vinylGrooves)" />
+      <circle cx="116" cy="122" r="88" fill="#0B0E14" stroke="#ffffff" strokeOpacity="0.14" strokeWidth="1" />
+      <circle cx="116" cy="122" r="70" fill="none" stroke="#ffffff" strokeOpacity="0.07" strokeWidth="1" />
+      <circle cx="116" cy="122" r="52" fill="none" stroke="#ffffff" strokeOpacity="0.07" strokeWidth="1" />
+      <circle cx="116" cy="122" r="34" fill="none" stroke="#ffffff" strokeOpacity="0.09" strokeWidth="1" />
+      <circle cx="116" cy="122" r="26" fill="#D99B4E" />
+      <circle cx="116" cy="122" r="5" fill="#0B0E14" />
+      {/* Subtle tonearm geometry */}
+      <line x1="196" y1="36" x2="152" y2="148" stroke="#D5DCE8" strokeOpacity="0.55" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="196" cy="36" r="10" fill="#1E2534" stroke="#ffffff" strokeOpacity="0.2" strokeWidth="1" />
+      <rect x="145" y="144" width="12" height="18" rx="2" transform="rotate(20 145 144)" fill="#E2E8F0" fillOpacity="0.7" />
+    </svg>
+  );
+}
+
+/**
+ * Animated Anchor Studio product window mirroring Paper's live choreographed
+ * Desktop -> Mobile canvas pan synced with the floating CLI terminal.
  */
 export default function HeroStudioWindow() {
+  const reduced = useReducedMotion();
   const [activeDoc, setActiveDoc] = useState("UI V2");
+  const [seqIndex, setSeqIndex] = useState(0);
+  const [manualView, setManualView] = useState(null);
+  const [paused, setPaused] = useState(false);
   const [activeTool, setActiveTool] = useState("select");
   const [flexDir, setFlexDir] = useState("col");
   const [alignIdx, setAlignIdx] = useState(0);
@@ -59,40 +108,52 @@ export default function HeroStudioWindow() {
   const [fillMode, setFillMode] = useState("Solid");
   const [copiedLink, setCopiedLink] = useState(false);
 
+  useEffect(() => {
+    if (reduced || paused || manualView) return undefined;
+    const id = setInterval(() => {
+      setSeqIndex((prev) => (prev + 1) % SEQUENCE_STEPS.length);
+    }, 4200);
+    return () => clearInterval(id);
+  }, [reduced, paused, manualView]);
+
+  const currentStep = SEQUENCE_STEPS[seqIndex];
+  const viewMode = manualView || currentStep.phase;
+  const isMobilePhase = viewMode === "mobile";
+
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText("https://anchor.uiory.com/canvas");
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 1500);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: 0.08, ease: EASE }}
+      transition={{ duration: 0.45, ease: EASE }}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
       className="relative flex w-full justify-center overflow-visible px-3 sm:px-7 min-[1360px]:px-0 pb-16 lg:pb-24"
     >
       <div
-        className="pui-scope flex w-full max-w-[1322px] shrink-0 flex-col overflow-clip rounded-[12px] lg:aspect-[1516/826] border border-[#D7D7D6] dark:border-[#242424] bg-[#ECECE9] dark:bg-[#191919] shadow-[0_0_0_1px_rgba(128,128,128,0.12),0_59px_24px_rgba(0,0,0,0.02),0_33px_20px_rgba(0,0,0,0.06),0_15px_15px_rgba(0,0,0,0.1),0_4px_8px_rgba(0,0,0,0.12)]"
+        className="flex w-full max-w-[1322px] shrink-0 flex-col overflow-clip rounded-[12px] lg:aspect-[1516/826] border border-[#D7D7D6] dark:border-[#242424] bg-[#ECECE9] dark:bg-[#191919] shadow-[0_0_0_1px_rgba(128,128,128,0.12),0_59px_24px_rgba(0,0,0,0.02),0_33px_20px_rgba(0,0,0,0.06),0_15px_15px_rgba(0,0,0,0.1),0_4px_8px_rgba(0,0,0,0.12)]"
         style={{
           fontSize: "12px",
           fontFamily: "var(--font-sans, Inter, system-ui, sans-serif)",
         }}
       >
-        {/* Top Tab Bar (height: 36px) */}
+        {/* Top 36px macOS Tab Chrome */}
         <div className="flex h-[36px] shrink-0 items-center gap-1 border-b border-[#00000014] dark:border-[#FFFFFF14] bg-[#ECECE9] dark:bg-[#191919] pr-3 overflow-x-auto scrollbar-none">
-          {/* macOS Traffic Lights */}
           <div className="flex w-[88px] h-[36px] shrink-0 items-center justify-center gap-[9px]">
             <span className="h-[13px] w-[13px] rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
             <span className="h-[13px] w-[13px] rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
             <span className="h-[13px] w-[13px] rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
           </div>
 
-          {/* Dashboard Chip */}
           <div className="flex h-[28px] shrink-0 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[#1A1A1A] dark:text-[#EDEDED] font-medium">
             <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true">
               <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" strokeOpacity="0.65" />
@@ -105,7 +166,6 @@ export default function HeroStudioWindow() {
 
           <span className="mx-1 h-[16px] w-[1px] bg-[#00000018] dark:bg-[#FFFFFF18] shrink-0" />
 
-          {/* Open Document Tabs */}
           {DOC_TABS.map((tab) => {
             const active = tab === activeDoc;
             return (
@@ -119,14 +179,6 @@ export default function HeroStudioWindow() {
                     : "text-[#666666] hover:text-[#111111] dark:text-[#8E8E93] dark:hover:text-[#FFFFFF]"
                 }`}
               >
-                <svg width="14" height="14" viewBox="13.8 13.4 20 20" fill="none" aria-hidden="true">
-                  <path
-                    d="M29.583 21.671L24.822 16.911M29.583 21.671V28.446C29.583 29.137 29.021 29.699 28.329 29.699H19.555C18.863 29.699 18.301 29.137 18.301 28.446V18.164C18.301 17.473 18.863 16.911 19.555 16.911H24.822M29.583 21.671H24.822V16.911"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeLinecap="round"
-                  />
-                </svg>
                 <span>{tab}</span>
                 {active && (
                   <span className="ml-0.5 opacity-55 text-[11px]" aria-hidden="true">
@@ -140,11 +192,9 @@ export default function HeroStudioWindow() {
 
         {/* Main 3-Pane Editor Body */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          {/* LEFT SIDEBAR + TOOL RAIL (318px matching exact measurements) */}
+          {/* LEFT SIDEBAR + TOOL RAIL (318px) */}
           <div className="hidden lg:flex shrink-0 w-[318px] bg-[#F2F2EF] dark:bg-[#191919]">
-            {/* Layer Tree Sidebar (276px) */}
             <div className="flex w-[276px] shrink-0 flex-col min-h-0">
-              {/* Brand Doc Row */}
               <div className="flex items-center justify-between border-b border-[#00000012] dark:border-[#FFFFFF12] px-3 py-2">
                 <div className="flex items-center gap-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -170,35 +220,53 @@ export default function HeroStudioWindow() {
                 <span className="text-[#888888] text-[12px]">&#9635;</span>
               </div>
 
-              {/* Pages List */}
+              {/* Pages Switcher: Clicking Desktop or Mobile jumps the canvas camera cleanly */}
               <div className="border-b border-[#00000012] dark:border-[#FFFFFF12] px-2 py-2">
                 <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[#666666] dark:text-[#999999]">
-                  <span>&#9662; Pages</span>
-                  <span>+</span>
+                  <span>Pages</span>
+                  <button
+                    type="button"
+                    onClick={() => setManualView(null)}
+                    className="text-[10px] hover:text-[#111111] dark:hover:text-white cursor-pointer"
+                  >
+                    {manualView ? "Auto" : "+"}
+                  </button>
                 </div>
                 <div className="mt-1 flex flex-col gap-0.5 text-[12px]">
-                  {["UI", "Desktop", "Mobile", "Benchmark"].map((pg) => (
-                    <div
-                      key={pg}
-                      className={`flex h-6 items-center justify-between rounded-[4px] px-2.5 ${
-                        pg === "Desktop"
-                          ? "text-[#111111] dark:text-[#EDEDED] font-medium"
-                          : "text-[#666666] dark:text-[#8E8E93]"
-                      }`}
-                    >
-                      <span>{pg}</span>
-                      {pg === "Desktop" && <span className="text-[11px]">&#10003;</span>}
-                    </div>
-                  ))}
+                  {[
+                    { name: "UI", mode: "desktop" },
+                    { name: "Desktop", mode: "desktop" },
+                    { name: "Mobile", mode: "mobile" },
+                    { name: "Benchmark", mode: "desktop" },
+                  ].map((pg) => {
+                    const selected =
+                      (pg.name === "Desktop" && !isMobilePhase) ||
+                      (pg.name === "Mobile" && isMobilePhase);
+                    return (
+                      <button
+                        key={pg.name}
+                        type="button"
+                        onClick={() => setManualView(pg.mode)}
+                        className={`flex h-6 items-center justify-between rounded-[4px] px-2.5 text-left transition-colors cursor-pointer ${
+                          selected
+                            ? "text-[#111111] dark:text-[#EDEDED] font-medium bg-black/5 dark:bg-white/5"
+                            : "text-[#666666] dark:text-[#8E8E93] hover:text-[#111111] dark:hover:text-white"
+                        }`}
+                      >
+                        <span>{pg.name}</span>
+                        {selected && <span className="text-[11px]">&#10003;</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Nested Layer Hierarchy */}
+              {/* Layer Tree */}
               <div className="flex-1 overflow-hidden py-1.5 text-[12px]">
                 {LAYER_ROWS.map((row) => (
                   <div
                     key={row.label}
-                    style={{ paddingLeft: `${10 + Math.min(row.indent, 84)}px` }}
+                    style={{ paddingLeft: `${10 + Math.min(row.indent, 64)}px` }}
                     className="flex h-[26px] items-center gap-2 pr-3 text-[#444444] dark:text-[#9E9EA6] hover:bg-black/5 dark:hover:bg-white/5"
                   >
                     <span className="text-[10px] opacity-60 shrink-0 w-3 text-center">
@@ -216,7 +284,7 @@ export default function HeroStudioWindow() {
               </div>
             </div>
 
-            {/* Vertical Tool Rail (42px) */}
+            {/* Vertical Hairline SVG Tool Rail */}
             <div className="flex w-[42px] shrink-0 flex-col items-center gap-1 border-x border-[#00000012] dark:border-[#FFFFFF12] bg-[#ECECE9] dark:bg-[#191919] py-2">
               {[
                 {
@@ -269,23 +337,6 @@ export default function HeroStudioWindow() {
                     </svg>
                   ),
                 },
-                {
-                  id: "comment",
-                  svg: (
-                    <svg width="15" height="15" viewBox="0 0 17 17" fill="none" stroke="currentColor" strokeWidth="1.2">
-                      <path d="M8.5 1C12.6 1 16 4.4 16 8.5C16 12.6 12.6 16 8.5 16C4.4 16 1 12.6 1 8.5V1H8.5Z" />
-                    </svg>
-                  ),
-                },
-                {
-                  id: "image",
-                  svg: (
-                    <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.3">
-                      <rect x="2.5" y="3.5" width="15" height="13" rx="1.5" />
-                      <path d="M3 14l4-4 3.5 3.5L13.5 10.5 17 14" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  ),
-                },
               ].map((tool) => (
                 <button
                   key={tool.id}
@@ -304,196 +355,232 @@ export default function HeroStudioWindow() {
             </div>
           </div>
 
-          {/* CENTER CANVAS VIEWPORT + ARTBOARD + FLOATING MCP OVERLAY */}
+          {/* CENTER PANNING INFINITE CANVAS */}
           <div className="relative min-w-0 flex-1 overflow-hidden bg-[#DDDCD6] dark:bg-[#111114] p-4 sm:p-7">
-            {/* Scaled Full Product Artboard: Desktop / Playlist */}
-            <div
-              style={{ borderRadius: `${radiusVal}px` }}
-              className={`relative mx-auto flex h-full w-full flex-col border border-[#4C8EEF] bg-[#161B26] text-[#E6EAF2] shadow-[0_24px_60px_rgba(0,0,0,0.45)] transition-[border-radius] ${
-                clipContent ? "overflow-hidden" : "overflow-visible"
-              }`}
+            {/* Animated Vertical Pan Container (Desktop -> Mobile Artboards) */}
+            <motion.div
+              animate={{
+                y: isMobilePhase ? "-54%" : "0%",
+              }}
+              transition={{ duration: 0.9, ease: EASE }}
+              className="flex flex-col gap-12"
             >
-              {/* Selection Dimension Readout Tag */}
-              <div className="absolute -top-5 left-0 font-mono text-[10px] text-[#4C8EEF]">
-                Playlist / Desktop &nbsp; 1075 &times; 649
-              </div>
-
-              {/* Designed App Top Navbar */}
-              <div className="flex h-[48px] shrink-0 items-center justify-between border-b border-white/10 bg-[#131824] px-5">
-                <div className="flex items-center gap-5">
-                  <div className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em] text-white">
-                    <span className="h-3.5 w-3.5 rounded-full border-2 border-white/80 flex items-center justify-center">
-                      <span className="h-1 w-1 rounded-full bg-white" />
-                    </span>
+              {/* ARTBOARD 1: DESKTOP PLAYLIST */}
+              <div
+                style={{ borderRadius: `${radiusVal}px` }}
+                className={`relative mx-auto flex w-full flex-col border border-[#4C8EEF] bg-[#161B26] text-[#E6EAF2] shadow-[0_24px_60px_rgba(0,0,0,0.45)] transition-[border-radius] ${
+                  clipContent ? "overflow-hidden" : "overflow-visible"
+                }`}
+              >
+                <div className="flex h-[48px] shrink-0 items-center justify-between border-b border-white/10 bg-[#131824] px-5">
+                  <div className="flex items-center gap-3 font-semibold text-white">
+                    <span className="h-3 w-3 rounded-full border-2 border-white/80" />
                     <span>Northbound</span>
                   </div>
-                  <div className="hidden sm:flex items-center gap-1">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-[5px] bg-white/10 text-[11px] text-white/70">
-                      &lsaquo;
-                    </span>
-                    <span className="flex h-6 w-6 items-center justify-center rounded-[5px] bg-white/10 text-[11px] text-white/70">
-                      &rsaquo;
-                    </span>
+                  <div className="hidden sm:flex h-[28px] w-[42%] items-center rounded-[7px] border border-white/10 bg-[#1B2232] px-3 text-[11px] text-white/45">
+                    Search tracks, artists, albums&hellip;
                   </div>
+                  <span className="h-5 w-5 rounded-full bg-[#4C8EEF]" />
                 </div>
 
-                <div className="hidden sm:flex h-[30px] w-[42%] items-center rounded-[7px] border border-white/10 bg-[#1B2232] px-3 text-[11px] text-white/50">
-                  Search tracks, artists, albums&hellip;
-                </div>
-
-                <div className="h-5 w-5 rounded-full bg-gradient-to-br from-[#679EEE] to-[#2D6FCD]" />
-              </div>
-
-              {/* Designed Split Playlist Content */}
-              <div className="grid flex-1 min-h-0 grid-cols-1 md:grid-cols-[260px_1fr] gap-5 p-5 bg-[#192030]">
-                {/* Left Column: Vinyl Sundays Meta + Vinyl Cover Artwork */}
-                <div className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between text-[11px] text-white/60">
-                    <div className="flex items-center gap-2.5">
-                      <span>Agu Segu&iacute;</span>
-                      <span>10 tracks &middot; 46 min</span>
+                <div className="grid grid-cols-1 md:grid-cols-[245px_1fr] gap-5 p-5 bg-[#192030]">
+                  <div className="flex flex-col gap-3.5">
+                    <div className="flex items-center justify-between text-[11px] text-white/60">
+                      <span>Agu Segu&iacute; &middot; 10 tracks</span>
+                      <span>46 min</span>
                     </div>
-                    <span>&bull;&bull;&bull;</span>
-                  </div>
-
-                  <div className="text-[30px] sm:text-[34px] font-medium tracking-[-0.02em] leading-none text-white">
-                    {activeDoc === "Brand"
-                      ? "Anchor Palette"
-                      : activeDoc === "Marketing"
-                      ? "Release Dispatch"
-                      : "Vinyl Sundays"}
-                  </div>
-
-                  <div className="flex items-start justify-between gap-4">
-                    <p className="text-[11px] leading-[18px] text-white/65">
-                      Warm, nostalgic, lo-fi, analog warmth, lazy weekend mornings.
-                      Special for sundays.
-                    </p>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#74A6FA] text-[#131824] font-bold text-[12px]">
-                      &#9654;
-                    </span>
-                  </div>
-
-                  {/* Geometric Vinyl Artwork (crisp editorial vector sleeve) */}
-                  <div className="relative mt-auto aspect-square w-full max-w-[230px] overflow-hidden bg-[#0F141F] border border-white/10 flex items-center justify-center">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_25%,rgba(116,166,250,0.22),transparent_65%)]" />
-                    <div className="relative h-[76%] w-[76%] rounded-full border border-white/15 bg-[#090B10] shadow-inner flex items-center justify-center">
-                      <div className="h-[68%] w-[68%] rounded-full border border-white/10 flex items-center justify-center">
-                        <div className="h-[46%] w-[46%] rounded-full bg-[#E5A952] flex items-center justify-center text-[#131824] text-[9px] font-mono font-bold tracking-wider">
-                          33 RPM
-                        </div>
-                      </div>
+                    <div className="text-[30px] font-medium tracking-[-0.02em] leading-none text-white">
+                      Vinyl Sundays
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-[11px] leading-[17px] text-white/65">
+                        Warm, nostalgic lo-fi, analog warmth, lazy weekend mornings.
+                      </p>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#74A6FA] text-[#131824] text-[11px]">
+                        &#9654;
+                      </span>
+                    </div>
+                    <div className="mt-1 aspect-square w-full max-w-[215px] overflow-hidden border border-white/10">
+                      <VinylSleeveArt />
                     </div>
                   </div>
-                </div>
 
-                {/* Right Column: Crisp Tracklist Rows */}
-                <div className="flex flex-col min-w-0 overflow-hidden">
-                  <div className="grid grid-cols-[20px_1fr_1fr_auto] items-center gap-3 px-2.5 pb-2 text-[10px] font-medium uppercase tracking-[0.06em] text-white/45">
-                    <span>#</span>
-                    <span>Song</span>
-                    <span className="hidden sm:block">Album</span>
-                    <span>Time</span>
-                  </div>
-
-                  <div className="flex flex-col divide-y divide-white/5 overflow-hidden">
-                    {TRACKS.map((track) => (
-                      <div
-                        key={track.n}
-                        className="grid grid-cols-[20px_1fr_1fr_auto] items-center gap-3 px-2.5 py-2 hover:bg-white/[0.04] rounded-[4px]"
-                      >
-                        <span className="font-mono text-[11px] tabular-nums text-white/55">
-                          {track.n}
-                        </span>
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="h-7 w-7 shrink-0 rounded-[3px] border border-white/10"
-                            style={{ backgroundColor: track.hue }}
-                          />
-                          <div className="min-w-0">
-                            <div className="truncate text-[12px] text-white/95">
-                              {track.title}
-                            </div>
-                            <div className="truncate text-[10px] text-white/55">
-                              {track.artist}
+                  <div className="flex flex-col min-w-0">
+                    <div className="grid grid-cols-[20px_1fr_1fr_auto] gap-3 px-2 pb-2 text-[10px] font-mono uppercase tracking-[0.06em] text-white/45">
+                      <span>#</span>
+                      <span>Song</span>
+                      <span className="hidden sm:block">Album</span>
+                      <span>Time</span>
+                    </div>
+                    <div className="flex flex-col divide-y divide-white/5">
+                      {TRACKS.map((track) => (
+                        <div
+                          key={track.n}
+                          className="grid grid-cols-[20px_1fr_1fr_auto] items-center gap-3 px-2 py-2"
+                        >
+                          <span className="font-mono text-[11px] text-white/50">{track.n}</span>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="h-7 w-7 shrink-0 rounded-[3px] border border-white/10"
+                              style={{ backgroundColor: track.hue }}
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-[12px] text-white/95">{track.title}</div>
+                              <div className="truncate text-[10px] text-white/50">{track.artist}</div>
                             </div>
                           </div>
+                          <span className="hidden sm:block truncate text-[11px] text-white/55">
+                            {track.album}
+                          </span>
+                          <span className="font-mono text-[11px] tabular-nums text-white/55">
+                            {track.dur}
+                          </span>
                         </div>
-                        <span className="hidden sm:block truncate text-[11px] text-white/60">
-                          {track.album}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-white/60">
-                          {track.dur}
-                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex h-[50px] shrink-0 items-center justify-between border-t border-white/10 bg-[#131824] px-5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="h-7 w-7 rounded-[4px] bg-[#2B3A55]" />
+                    <div className="text-[11px]">
+                      <div className="font-medium text-white">Dust on the Needle</div>
+                      <div className="text-white/50">The Worn Grooves</div>
+                    </div>
+                  </div>
+                  <div className="hidden sm:flex items-center gap-4 text-[11px] text-white/60">
+                    <span>&#9198;</span>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white">||</span>
+                    <span>&#9197;</span>
+                  </div>
+                  <div className="hidden md:block h-1 w-20 rounded-full bg-white/15 overflow-hidden">
+                    <div className="h-full w-3/4 bg-white/65" />
+                  </div>
+                </div>
+              </div>
+
+              {/* ARTBOARD 2..4: THREE 390x844 MOBILE SCREENS PANNED IN SYNC */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pb-12">
+                {/* Mobile / Home */}
+                <div className="rounded-[12px] border border-white/15 bg-[#161B26] p-4 shadow-xl text-white">
+                  <div className="mb-3 flex justify-between font-mono text-[10px] text-white/45">
+                    <span>Mobile / Home</span>
+                    <span>390&times;844</span>
+                  </div>
+                  <div className="text-[14px] font-semibold mb-3">Recently played</div>
+                  <div className="grid grid-cols-2 gap-2.5 mb-4">
+                    <div className="rounded-[6px] bg-[#1F2737] p-2 border border-white/10">
+                      <div className="aspect-square rounded-[4px] overflow-hidden mb-1.5">
+                        <VinylSleeveArt />
+                      </div>
+                      <div className="text-[11px] font-medium truncate">Vinyl Sundays</div>
+                    </div>
+                    <div className="rounded-[6px] bg-[#1F2737] p-2 border border-white/10">
+                      <div className="aspect-square rounded-[4px] bg-[#2C3E35] mb-1.5" />
+                      <div className="text-[11px] font-medium truncate">Quiet Village</div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-white/60">Harbour Lights &middot; Now playing</div>
+                </div>
+
+                {/* Mobile / Playlist (Selected) */}
+                <div className="rounded-[12px] border border-[#4C8EEF] bg-[#192030] p-4 shadow-2xl text-white">
+                  <div className="mb-3 flex justify-between font-mono text-[10px] text-[#81ADEC]">
+                    <span>Mobile / Playlist</span>
+                    <span>390&times;844</span>
+                  </div>
+                  <div className="mx-auto w-28 aspect-square overflow-hidden border border-white/15 mb-3">
+                    <VinylSleeveArt />
+                  </div>
+                  <div className="text-center mb-3">
+                    <div className="text-[16px] font-medium">Vinyl Sundays</div>
+                    <div className="text-[10px] text-white/55">10 tracks &middot; 46 min</div>
+                  </div>
+                  <div className="divide-y divide-white/5 text-[11px]">
+                    {TRACKS.slice(0, 3).map((t) => (
+                      <div key={t.n} className="flex justify-between py-1.5 text-white/85">
+                        <span className="truncate">{t.title}</span>
+                        <span className="font-mono text-white/45">{t.dur}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Mobile / Library */}
+                <div className="rounded-[12px] border border-white/15 bg-[#161B26] p-4 shadow-xl text-white">
+                  <div className="mb-3 flex justify-between font-mono text-[10px] text-white/45">
+                    <span>Mobile / Library</span>
+                    <span>390&times;844</span>
+                  </div>
+                  <div className="text-[14px] font-semibold mb-3">Library</div>
+                  <div className="flex flex-col divide-y divide-white/5 text-[11px]">
+                    {[
+                      { name: "Vinyl Sundays", tracks: "10 songs" },
+                      { name: "Golden Hour", tracks: "20 songs" },
+                      { name: "Wildflower Days", tracks: "15 songs" },
+                      { name: "Cassette Dreams", tracks: "9 songs" },
+                    ].map((pl) => (
+                      <div key={pl.name} className="flex items-center gap-2.5 py-2">
+                        <span className="h-7 w-7 rounded-[4px] bg-[#2B3A55] shrink-0" />
+                        <div>
+                          <div className="font-medium">{pl.name}</div>
+                          <div className="text-[10px] text-white/50">{pl.tracks}</div>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
               </div>
+            </motion.div>
 
-              {/* Player Transport Footer Inside Artboard */}
-              <div className="flex h-[54px] shrink-0 items-center justify-between border-t border-white/10 bg-[#131824] px-5">
-                <div className="flex items-center gap-2.5">
-                  <span className="h-8 w-8 rounded-[4px] bg-[#2B3A55] border border-white/10" />
-                  <div>
-                    <div className="text-[12px] font-medium text-white">
-                      Dust on the Needle
-                    </div>
-                    <div className="text-[11px] text-white/55">The Worn Grooves</div>
+            {/* FLOATING ANCHOR TERMINAL OVERLAY (Syncs live with Desktop -> Mobile sequence) */}
+            <div className="hidden xl:flex flex-col absolute left-6 bottom-6 z-20 w-[330px] rounded-[12px] border border-[#00000022] dark:border-[#FFFFFF1A] bg-[#FCFCF9]/95 dark:bg-[#111111]/95 shadow-[0_18px_40px_rgba(0,0,0,0.45)] overflow-hidden">
+              <div className="flex h-[30px] shrink-0 items-center justify-between border-b border-[#00000012] dark:border-[#FFFFFF12] px-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex gap-1.5 shrink-0">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
                   </div>
-                </div>
-                <div className="hidden sm:flex items-center gap-5 text-[12px] text-white/65">
-                  <span>&#8646;</span>
-                  <span>&#9198;</span>
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-white">
-                    ||
+                  <span className="truncate font-mono text-[11px] text-[#111111] dark:text-[#FCFCF9]">
+                    ../studio/northbound-app
                   </span>
-                  <span>&#9197;</span>
-                  <span>&#8634;</span>
                 </div>
-                <div className="hidden md:flex items-center gap-2">
-                  <div className="h-1 w-24 rounded-full bg-white/15 overflow-hidden">
-                    <div className="h-full w-4/5 bg-white/60" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* FLOATING ANCHOR TERMINAL WINDOW (exact position bottom-left overlay) */}
-            <div className="hidden xl:flex flex-col absolute left-6 bottom-6 z-20 w-[330px] h-[270px] rounded-[12px] border border-[#00000022] dark:border-[#FFFFFF1A] bg-[#FCFCF9]/95 dark:bg-[#111111]/95 shadow-[0_18px_40px_rgba(0,0,0,0.45)] overflow-hidden">
-              <div className="flex h-[30px] shrink-0 items-center gap-2 border-b border-[#00000012] dark:border-[#FFFFFF12] px-3">
-                <div className="flex gap-1.5">
-                  <span className="h-3 w-3 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-                  <span className="h-3 w-3 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-                  <span className="h-3 w-3 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-                </div>
-                <span className="truncate font-mono text-[11px] text-[#111111] dark:text-[#FCFCF9]">
-                  ../studio/northbound-app
+                <span className="font-mono text-[10px] text-[#909090]">
+                  {isMobilePhase ? "2/2" : "1/2"}
                 </span>
               </div>
 
-              <div className="flex-1 overflow-hidden p-3 font-mono text-[11px] leading-[1.55] flex flex-col gap-2">
+              <motion.div
+                key={seqIndex}
+                initial={reduced ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: EASE }}
+                className="p-3.5 font-mono text-[11px] leading-[1.55] flex flex-col gap-2"
+              >
                 <div className="flex gap-2 text-[#111111] dark:text-[#E5E5E5]">
                   <span className="text-[#10B981] shrink-0">&rsaquo;</span>
-                  <span>build my playlist screen with real data</span>
+                  <span>{currentStep.prompt}</span>
                 </div>
-                {AGENT_LOGS.map((item, idx) => (
+                {currentStep.lines.map((item, idx) => (
                   <div key={idx} className="text-[#666666] dark:text-[#8E8E93]">
                     <div>
-                      <span className="text-[#4C8EEF]">&bull;</span> {item.cmd}
+                      <span className="text-[#4C8EEF]">&bull;</span> {item.tag}
                     </div>
-                    <div className="pl-3 text-[#777777] dark:text-[#68686E]">
-                      {item.detail}
-                    </div>
+                    {item.sub && (
+                      <div className="pl-3 text-[#777777] dark:text-[#68686E]">
+                        {item.sub}
+                      </div>
+                    )}
                   </div>
                 ))}
-              </div>
+              </motion.div>
             </div>
           </div>
 
-          {/* RIGHT INSPECTOR SIDEBAR (281px matching exact proportions & controls) */}
+          {/* RIGHT INSPECTOR SIDEBAR (281px, live updates W/H across sequence!) */}
           <div className="hidden md:flex w-[281px] shrink-0 flex-col border-l border-[#00000014] dark:border-[#FFFFFF14] bg-[#F2F2EF] dark:bg-[#191919] text-[#111111] dark:text-[#EDEDED]">
-            {/* Collaborators + Copy link */}
             <div className="border-b border-[#00000012] dark:border-[#FFFFFF12] p-3 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex -space-x-1">
@@ -503,12 +590,12 @@ export default function HeroStudioWindow() {
                   <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#52796F] text-[10px] font-medium text-white ring-2 ring-[#F2F2EF] dark:ring-[#191919]">
                     K
                   </span>
-                  <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#8B5CF6] text-[10px] font-medium text-white ring-2 ring-[#F2F2EF] dark:ring-[#191919]">
+                  <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#4C8EEF] text-[10px] font-medium text-white ring-2 ring-[#F2F2EF] dark:ring-[#191919]">
                     M
                   </span>
                 </div>
                 <span className="text-[12px] font-medium text-[#666666] dark:text-[#9E9EA6] tabular-nums">
-                  71%
+                  {isMobilePhase ? "100%" : "71%"}
                 </span>
               </div>
               <button
@@ -521,7 +608,6 @@ export default function HeroStudioWindow() {
               </button>
             </div>
 
-            {/* Layout + Flex Section */}
             <div className="border-b border-[#00000012] dark:border-[#FFFFFF12] p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between text-[12px] font-medium">
                 <span>Layout &#9662;</span>
@@ -530,8 +616,8 @@ export default function HeroStudioWindow() {
 
               <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px] tabular-nums">
                 {[
-                  { k: "X", v: "500" },
-                  { k: "Y", v: "471" },
+                  { k: "X", v: isMobilePhase ? "940" : "500" },
+                  { k: "Y", v: isMobilePhase ? "1280" : "471" },
                   { k: "∠", v: "0°" },
                 ].map((f) => (
                   <div
@@ -547,19 +633,20 @@ export default function HeroStudioWindow() {
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] tabular-nums">
                 <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-[#FFFFFF] dark:bg-[#262628] px-2 shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
                   <span>
-                    <span className="text-[#8E8E93] mr-1.5">W</span>1075
+                    <span className="text-[#8E8E93] mr-1.5">W</span>
+                    {isMobilePhase ? "390" : "1075"}
                   </span>
                   <span className="text-[#8E8E93]">&#9662;</span>
                 </div>
                 <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-[#FFFFFF] dark:bg-[#262628] px-2 shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
                   <span>
-                    <span className="text-[#8E8E93] mr-1.5">H</span>649
+                    <span className="text-[#8E8E93] mr-1.5">H</span>
+                    {isMobilePhase ? "844" : "649"}
                   </span>
                   <span className="text-[#8E8E93]">&#9662;</span>
                 </div>
               </div>
 
-              {/* Flex Alignment & Direction */}
               <div className="pt-1 flex items-center justify-between text-[12px] font-medium">
                 <span>Flex</span>
                 <span className="text-[#8E8E93]">&minus;</span>
@@ -622,7 +709,6 @@ export default function HeroStudioWindow() {
               </button>
             </div>
 
-            {/* Radius Slider */}
             <div className="border-b border-[#00000012] dark:border-[#FFFFFF12] p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between text-[12px] font-medium">
                 <span>Radius</span>
@@ -639,7 +725,6 @@ export default function HeroStudioWindow() {
               />
             </div>
 
-            {/* Blending */}
             <div className="border-b border-[#00000012] dark:border-[#FFFFFF12] p-3 flex flex-col gap-2">
               <div className="text-[12px] font-medium">Blending</div>
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
@@ -653,7 +738,6 @@ export default function HeroStudioWindow() {
               </div>
             </div>
 
-            {/* Fill Mode + Token */}
             <div className="p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between text-[12px] font-medium">
                 <span>Fill</span>
