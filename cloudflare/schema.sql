@@ -60,3 +60,26 @@ CREATE INDEX IF NOT EXISTS files_owner_id_idx
 
 CREATE INDEX IF NOT EXISTS files_owner_updated_idx
   ON files (owner_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT 'Anchor Studio',
+  invite_token TEXT NOT NULL,
+  ai_usage_date TEXT,
+  ai_usage_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS team_members (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'Editor',
+  status TEXT NOT NULL DEFAULT 'Pending',
+  invited_at TEXT NOT NULL,
+  UNIQUE(owner_id, email)
+);
+
+CREATE INDEX IF NOT EXISTS team_members_owner_idx
+  ON team_members (owner_id);

@@ -106,37 +106,71 @@ export default function DashboardShell({
   const userMenuRef = useRef(null);
 
   useEffect(() => {
+    if (configured) {
+      setInternalPlanId(user?.plan === "pro" ? "pro" : "free");
+      return;
+    }
     setInternalPlanId(loadPlanId());
-  }, []);
+  }, [configured, status, user?.plan]);
 
-  // Load workspace name from localStorage and keep in sync with /settings
+  // Load workspace name from Cloudflare D1 when signed in (localStorage fallback only when unconfigured)
   useEffect(() => {
-    const readWorkspaceName = () => {
+    let cancelled = false;
+
+    const loadWorkspaceName = async () => {
+      if (configured) {
+        if (status !== "signed-in") {
+          if (!cancelled) setWorkspaceName(DEFAULT_WORKSPACE_NAME);
+          return;
+        }
+        try {
+          const res = await fetch("/api/cloud/workspace", { cache: "no-store" });
+          const data = await res.json().catch(() => null);
+          if (!cancelled && res.ok && data?.workspace?.name) {
+            setWorkspaceName(data.workspace.name);
+            return;
+          }
+        } catch {
+          // keep current/default name if transient network error occurs
+        }
+        return;
+      }
+
       try {
         const stored = window.localStorage.getItem(WORKSPACE_NAME_KEY);
-        if (stored && stored.trim()) {
+        if (!cancelled && stored && stored.trim()) {
           setWorkspaceName(stored.trim());
           return;
         }
       } catch {
         // ignore storage access errors
       }
-      setWorkspaceName(DEFAULT_WORKSPACE_NAME);
+      if (!cancelled) setWorkspaceName(DEFAULT_WORKSPACE_NAME);
     };
-    readWorkspaceName();
+
+    loadWorkspaceName();
 
     const handleStorage = (e) => {
-      if (e.key === WORKSPACE_NAME_KEY) readWorkspaceName();
+      if (configured) return;
+      if (e.key === WORKSPACE_NAME_KEY) loadWorkspaceName();
       if (e.key === "canvastool:plan") setInternalPlanId(loadPlanId());
     };
-    const handleWorkspaceEvent = () => readWorkspaceName();
+    const handleWorkspaceEvent = (e) => {
+      const nextName = e?.detail?.name;
+      if (typeof nextName === "string" && nextName.trim()) {
+        setWorkspaceName(nextName.trim());
+        return;
+      }
+      loadWorkspaceName();
+    };
     window.addEventListener("storage", handleStorage);
     window.addEventListener("canvastool:workspace-updated", handleWorkspaceEvent);
     return () => {
+      cancelled = true;
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("canvastool:workspace-updated", handleWorkspaceEvent);
     };
-  }, []);
+  }, [configured, status]);
 
   const showToast = useCallback((message) => {
     setToast({ id: Date.now(), message });
@@ -188,6 +222,11 @@ export default function DashboardShell({
 
   const handlePlanUpdate = useCallback(
     (next) => {
+      if (configured) {
+        if (onPlanChange) onPlanChange(user?.plan === "pro" ? "pro" : "free");
+        showToast("Plan changes are managed through Whop billing");
+        return;
+      }
       const saved = savePlanId(next);
       setInternalPlanId(saved);
       if (onPlanChange) onPlanChange(saved);
@@ -197,7 +236,7 @@ export default function DashboardShell({
           : "Switched to Free plan"
       );
     },
-    [onPlanChange, showToast]
+    [configured, user?.plan, onPlanChange, showToast]
   );
 
   const handleSignOut = async () => {
@@ -252,7 +291,11 @@ export default function DashboardShell({
     },
   ];
 
-  const effectivePlanId = user?.plan === "pro" ? "pro" : planId;
+  const effectivePlanId = configured
+    ? user?.plan === "pro"
+      ? "pro"
+      : "free"
+    : planId;
   const currentPlan = planOf(effectivePlanId);
 
   const contextValue = useMemo(

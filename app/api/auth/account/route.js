@@ -66,6 +66,12 @@ export async function DELETE(request) {
     }
 
     await d1Query("DELETE FROM otp_codes WHERE email = ?", [user.email]);
+    await d1Query("DELETE FROM team_members WHERE owner_id = ?", [user.id]).catch(
+      () => {},
+    );
+    await d1Query("DELETE FROM workspaces WHERE owner_id = ?", [user.id]).catch(
+      () => {},
+    );
     await d1Query("DELETE FROM files WHERE owner_id = ?", [user.id]);
     await d1Query("DELETE FROM sessions WHERE user_id = ?", [user.id]);
     await d1Query("DELETE FROM users WHERE id = ?", [user.id]);

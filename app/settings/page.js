@@ -47,6 +47,7 @@ function SettingsContent() {
   const [savingName, setSavingName] = useState(false);
 
   const [workspaceInput, setWorkspaceInput] = useState(workspaceName);
+  const [savingWorkspace, setSavingWorkspace] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -95,16 +96,51 @@ function SettingsContent() {
     }
   };
 
-  const handleSaveWorkspaceName = (e) => {
+  const handleSaveWorkspaceName = async (e) => {
     e.preventDefault();
     const trimmed = workspaceInput.trim();
     if (!trimmed) {
       showToast("Workspace name cannot be empty");
       return;
     }
+    if (configured) {
+      if (!isSignedIn) {
+        showToast("Sign in to save your workspace name to Cloudflare");
+        return;
+      }
+      if (savingWorkspace) return;
+      setSavingWorkspace(true);
+      try {
+        const res = await fetch("/api/cloud/workspace", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: trimmed }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || "Could not save workspace name");
+        }
+        const savedName = data?.workspace?.name || trimmed;
+        window.dispatchEvent(
+          new CustomEvent("canvastool:workspace-updated", {
+            detail: { name: savedName },
+          }),
+        );
+        showToast("Workspace name saved");
+      } catch (err) {
+        showToast(err.message || "Could not save workspace name");
+      } finally {
+        setSavingWorkspace(false);
+      }
+      return;
+    }
     try {
       window.localStorage.setItem(WORKSPACE_NAME_KEY, trimmed);
-      window.dispatchEvent(new Event("canvastool:workspace-updated"));
+      window.dispatchEvent(
+        new CustomEvent("canvastool:workspace-updated", {
+          detail: { name: trimmed },
+        }),
+      );
       showToast("Workspace name saved");
     } catch {
       showToast("Could not save workspace name");
@@ -267,11 +303,13 @@ function SettingsContent() {
                 <button
                   type="submit"
                   disabled={
-                    !workspaceInput.trim() || workspaceInput.trim() === workspaceName
+                    savingWorkspace ||
+                    !workspaceInput.trim() ||
+                    workspaceInput.trim() === workspaceName
                   }
                   className={`h-9 shrink-0 rounded-lg bg-[#171717] dark:bg-[#EDEDED] px-4 text-[13px] font-medium text-white dark:text-[#141415] hover:opacity-90 disabled:opacity-40 ${TRANSITION_CLS}`}
                 >
-                  Save
+                  {savingWorkspace ? "Saving..." : "Save"}
                 </button>
               </div>
             </form>

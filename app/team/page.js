@@ -93,22 +93,50 @@ function TeamContent() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
-    setMembers(loadTeamMembers());
-    setInviteToken(getOrCreateInviteToken());
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
     }
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (configured) {
+      if (status !== "signed-in") {
+        setMembers([]);
+        return;
+      }
+      fetch("/api/cloud/team", { cache: "no-store" })
+        .then((res) => res.json().catch(() => null).then((data) => ({ res, data })))
+        .then(({ res, data }) => {
+          if (cancelled) return;
+          if (res.ok && data) {
+            if (Array.isArray(data.members)) setMembers(data.members);
+            if (data.inviteToken) setInviteToken(data.inviteToken);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setMembers(loadTeamMembers());
+    setInviteToken(getOrCreateInviteToken());
+    return () => {
+      cancelled = true;
+    };
+  }, [configured, status]);
+
   const ownerEmail = user?.email || "designer@anchor.local";
   const ownerName = useMemo(() => {
+    if (user?.name) return user.name;
     if (user?.user_metadata?.full_name) return user.user_metadata.full_name;
     return deriveNameFromEmail(user?.email);
   }, [user]);
 
   const inviteUrl = `${origin}/login?invite=${encodeURIComponent(inviteToken)}`;
 
-  const handleInvite = (e) => {
+  const handleInvite = async (e) => {
     e.preventDefault();
     const trimmed = inviteEmail.trim().toLowerCase();
     setFormError("");
@@ -123,6 +151,31 @@ function TeamContent() {
     }
     if (members.some((m) => m.email.toLowerCase() === trimmed)) {
       setFormError("This member has already been invited");
+      return;
+    }
+
+    if (configured) {
+      if (status !== "signed-in") {
+        setFormError("Sign in to invite team members to Cloudflare");
+        return;
+      }
+      try {
+        const res = await fetch("/api/cloud/team", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: trimmed, role: inviteRole }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.member) {
+          setFormError(data?.error || "Could not send invite");
+          return;
+        }
+        setMembers((prev) => [data.member, ...prev]);
+        setInviteEmail("");
+        showToast(`Invited ${trimmed} as ${inviteRole}`);
+      } catch (err) {
+        setFormError(err.message || "Could not send invite");
+      }
       return;
     }
 
@@ -142,11 +195,35 @@ function TeamContent() {
     showToast(`Invited ${trimmed} as ${inviteRole}`);
   };
 
-  const handleRoleChange = (id, nextRole) => {
+  const handleRoleChange = async (id, nextRole) => {
+    const prevMembers = members;
     const next = members.map((m) =>
       m.id === id ? { ...m, role: nextRole } : m
     );
     setMembers(next);
+
+    if (configured) {
+      try {
+        const res = await fetch("/api/cloud/team", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, role: nextRole }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || "Could not update member role");
+        }
+        const updated = next.find((m) => m.id === id);
+        if (updated) {
+          showToast(`Updated ${updated.email} to ${nextRole}`);
+        }
+      } catch (err) {
+        setMembers(prevMembers);
+        showToast(err.message || "Could not update member role");
+      }
+      return;
+    }
+
     saveTeamMembers(next);
     const updated = next.find((m) => m.id === id);
     if (updated) {
@@ -154,10 +231,31 @@ function TeamContent() {
     }
   };
 
-  const handleRemove = (id) => {
+  const handleRemove = async (id) => {
     const target = members.find((m) => m.id === id);
+    const prevMembers = members;
     const next = members.filter((m) => m.id !== id);
     setMembers(next);
+
+    if (configured) {
+      try {
+        const res = await fetch(`/api/cloud/team?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || "Could not remove member");
+        }
+        if (target) {
+          showToast(`Removed ${target.email}`);
+        }
+      } catch (err) {
+        setMembers(prevMembers);
+        showToast(err.message || "Could not remove member");
+      }
+      return;
+    }
+
     saveTeamMembers(next);
     if (target) {
       showToast(`Removed ${target.email}`);

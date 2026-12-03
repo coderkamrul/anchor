@@ -3050,13 +3050,22 @@ export default function EditorShell({ fileId }) {
   const planId = useEditorStore((s) => s.planId);
   const upgradeDialogOpen = useEditorStore((s) => s.upgradeDialogOpen);
   const connectAgentModalOpen = useEditorStore((s) => s.connectAgentModalOpen);
-  useEffect(() => {
-    useEditorStore.getState().hydratePlan();
-  }, []);
   // M7: a version preview makes the whole editor read-only (below).
   const previewing = useEditorStore((s) => !!s.previewVersionId);
   const router = useRouter();
-  const { status, configured } = useSession();
+  const { status, configured, user } = useSession();
+
+  useEffect(() => {
+    if (configured) {
+      if (status === "signed-in") {
+        useEditorStore.getState().setCloudPlanId(user?.plan || "free");
+      } else if (status === "signed-out") {
+        useEditorStore.getState().setCloudPlanId("free");
+      }
+    } else {
+      useEditorStore.getState().hydratePlan();
+    }
+  }, [configured, status, user?.plan]);
 
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [isAddSvgOpen, setIsAddSvgOpen] = useState(false);

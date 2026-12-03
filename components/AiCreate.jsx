@@ -26,12 +26,18 @@
  * (counter at localStorage canvastool:ai-usage); at the cap the panel
  * shows the upgrade prompt instead of generating.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createNode, useEditorStore } from "@/lib/store";
 import * as G from "@/lib/geometry";
 import { generateSvg, promptPalette } from "@/lib/ai";
 import { MAX_ASSET_EDGE, MAX_PLACED_EDGE, capSize, newAssetId } from "@/lib/images";
-import { aiGenerationsLeft, planOf, recordAiUsage } from "@/lib/plans";
+import {
+  aiGenerationsLeft,
+  aiGenerationsLeftForCount,
+  planOf,
+  recordAiUsage,
+} from "@/lib/plans";
+import { useSession } from "@/lib/auth";
 
 const SIZES = [
   { label: "800 × 600", w: 800, h: 600 },
@@ -98,26 +104,99 @@ function insertGeneratedImage(st, { assetId, w, h, name }) {
 }
 
 export function AiPanel({ mode: initialMode = "svg", onClose }) {
+  const { status, configured, user } = useSession();
+  const cloudMode = configured && status === "signed-in";
   const [mode, setMode] = useState(initialMode);
-  const planId = useEditorStore((s) => s.planId);
+  const storePlanId = useEditorStore((s) => s.planId);
+  const effectivePlanId = configured
+    ? user?.plan === "pro"
+      ? "pro"
+      : "free"
+    : storePlanId;
   const [prompt, setPrompt] = useState("");
   const [sizeIdx, setSizeIdx] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [left, setLeft] = useState(() => aiGenerationsLeft(planId));
-  const plan = planOf(planId);
+  const [left, setLeft] = useState(() =>
+    configured ? planOf(effectivePlanId).aiPerDay : aiGenerationsLeft(effectivePlanId),
+  );
+  const plan = planOf(effectivePlanId);
   const size = SIZES[sizeIdx];
   const palette = promptPalette(prompt);
   const atCap = left <= 0;
 
+  useEffect(() => {
+    if (!Number.isFinite(plan.aiPerDay)) {
+      setLeft(Infinity);
+      return;
+    }
+    if (!configured) {
+      setLeft(aiGenerationsLeft(effectivePlanId));
+      return;
+    }
+    if (status !== "signed-in") {
+      setLeft(plan.aiPerDay);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/cloud/workspace", { cache: "no-store" })
+      .then((res) => res.json().catch(() => null).then((data) => ({ res, data })))
+      .then(({ res, data }) => {
+        if (cancelled) return;
+        if (res.ok && data?.workspace) {
+          const nextLeft =
+            typeof data.workspace.aiLeft === "number"
+              ? data.workspace.aiLeft
+              : aiGenerationsLeftForCount(
+                  effectivePlanId,
+                  data.workspace.aiUsage?.count ?? 0,
+                );
+          setLeft(nextLeft);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [configured, status, effectivePlanId, plan.aiPerDay]);
+
   const generate = async () => {
     const st = useEditorStore.getState();
     if (st.previewVersionId || busy) return;
-    if (aiGenerationsLeft(st.planId) <= 0) {
+    if (!cloudMode && !configured && aiGenerationsLeft(effectivePlanId) <= 0) {
+      setLeft(0);
+      return;
+    }
+    if (left <= 0) {
       setLeft(0);
       return;
     }
     setBusy(true);
     try {
+      let nextCloudLeft = null;
+      if (cloudMode && Number.isFinite(plan.aiPerDay)) {
+        const quotaRes = await fetch("/api/cloud/workspace", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "recordAiUsage" }),
+        });
+        const quotaData = await quotaRes.json().catch(() => null);
+        if (quotaRes.status === 429) {
+          setLeft(0);
+          setBusy(false);
+          return;
+        }
+        if (!quotaRes.ok) {
+          throw new Error(quotaData?.error || "Could not verify AI quota");
+        }
+        nextCloudLeft =
+          typeof quotaData?.aiLeft === "number"
+            ? quotaData.aiLeft
+            : aiGenerationsLeftForCount(
+                effectivePlanId,
+                quotaData?.aiUsage?.count ?? 0,
+              );
+      }
+
       const svg = generateSvg(prompt, { w: size.w, h: size.h });
       const name = (prompt.trim() || "Generated image").slice(0, 40);
       const assetId = newAssetId();
@@ -145,8 +224,16 @@ export function AiPanel({ mode: initialMode = "svg", onClose }) {
           });
         }
       }
-      recordAiUsage();
-      setLeft(aiGenerationsLeft(useEditorStore.getState().planId));
+      if (cloudMode) {
+        if (typeof nextCloudLeft === "number") {
+          setLeft(nextCloudLeft);
+        }
+      } else if (!configured) {
+        recordAiUsage();
+        setLeft(aiGenerationsLeft(effectivePlanId));
+      } else {
+        setLeft((prev) => (Number.isFinite(prev) ? Math.max(0, prev - 1) : prev));
+      }
       onClose();
     } catch (err) {
       useEditorStore
