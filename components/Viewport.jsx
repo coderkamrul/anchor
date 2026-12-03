@@ -48,7 +48,7 @@ import { collectSnapLines, computeSnap, computeResizeSnap } from "@/lib/snap";
 import { CURSOR_CHAT_MAX_LEN, shouldSendCursor } from "@/lib/collab";
 import { inFlowChildren, insertionIndex } from "@/lib/flex";
 import { resolveNumeric } from "@/lib/model";
-import { MAX_PLACED_EDGE, capSize, fileToAsset } from "@/lib/images";
+import { MAX_PLACED_EDGE, capSize, fileToAsset, resolveRemoteImageSrc } from "@/lib/images";
 import { nodeToReact, nodeToCss, nodeToTailwind } from "@/lib/codegen";
 import { ContextMenu } from "./ContextMenu";
 import { parseSvgToNodes } from "@/lib/svg";
@@ -578,11 +578,19 @@ export default function Viewport() {
         let htmlPayload = null;
 
         // Primary: Comprehensive snapshot-to-canvas converter with browser measurement,
-        // rich text runs, full flex layout, border sides, shadows, and SVGs.
+        // remote/local image resolution, rich text runs, flex/grid layout, and SVGs.
         try {
-          const parsedFromHtml = await convertSnapshotToCanvasNodes(html, { measure: true, exactLayout: true });
+          const parsedFromHtml = await convertSnapshotToCanvasNodes(html, {
+            measure: true,
+            exactLayout: true,
+            resolveImage: resolveRemoteImageSrc,
+          });
           if (parsedFromHtml && parsedFromHtml.rootIds?.length) {
             htmlPayload = parsedFromHtml;
+            if (parsedFromHtml.imageStats?.failed > 0) {
+              const f = parsedFromHtml.imageStats.failed;
+              st.showToast({ message: `Failed to load ${f} image${f === 1 ? "" : "s"}` });
+            }
           }
         } catch (err) {
           console.warn("convertSnapshotToCanvasNodes failed:", err);
