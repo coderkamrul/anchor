@@ -7464,7 +7464,7 @@ function EmptyInspector({ doc, tokens }) {
 
   const activePage =
     doc.pages?.find((p) => p.id === activePageId) || doc.pages?.[0] || {};
-  const currentBg = activePage.background || "#FFFFFF";
+  const currentBg = activePage.background || "#F2F2F2";
 
   return (
     <div className="flex flex-col gap-5 p-3.5 text-[var(--text-1)] select-none">

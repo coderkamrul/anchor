@@ -1,245 +1,331 @@
 "use client";
 
-/**
- * Plans dialog (platform batch) — Free vs Pro comparison, a
- * monthly/yearly toggle, a DEMO checkout form, and (on Pro) plan
- * management with an inline-confirm downgrade.
- *
- * ⚠️ DEMO BILLING — READ BEFORE "FIXING": this dialog takes NO real
- * payment. The card form is inert (its fields are never sent anywhere),
- * submitting it simply flips the locally stored plan id
- * (lib/plans.js → localStorage `canvastool:plan`). The demo notice is
- * shown in the dialog itself, permanently, on purpose: nobody should
- * ever mistake this for a working checkout. Production billing state
- * must come from a payment provider's server-side webhooks, not from
- * anything the client asserts.
- *
- * Used by the editor (account area / AI panel limit prompt, via the
- * store's upgradeDialogOpen) and by the dashboard (New-file limit),
- * which mount it with their own open state.
- */
 import { useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Check,
+  Cloud,
+  History,
+  Infinity as InfinityIcon,
+  Layers,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import { PLANS, planOf } from "@/lib/plans";
+import { useSession } from "@/lib/auth";
 
-const ROWS = [
-  { label: "Files", free: "Up to 5", pro: "Unlimited" },
-  { label: "Version history", free: "10 versions per file", pro: "30 versions per file" },
-  { label: "AI create generations", free: "5 per day", pro: "Unlimited" },
-  { label: "Multiplayer", free: "Included", pro: "Included" },
-  { label: "Support", free: "Community", pro: "Priority" },
+const PRO_PERKS = [
+  {
+    title: "Unlimited design files",
+    desc: "Remove the 5-file cap across every workspace.",
+    Icon: InfinityIcon,
+  },
+  {
+    title: "30 version snapshots",
+    desc: "Deep milestone history with instant restore per file.",
+    Icon: History,
+  },
+  {
+    title: "Unlimited AI layouts",
+    desc: "Generate & iterate components without daily limits.",
+    Icon: Sparkles,
+  },
+  {
+    title: "Cloud R2 media & sync",
+    desc: "Fast asset CDN uploads synced across sessions.",
+    Icon: Cloud,
+  },
+  {
+    title: "Multiplayer collaboration",
+    desc: "Invite editors and review comments with live cursors.",
+    Icon: Users,
+  },
+  {
+    title: "Priority support",
+    desc: "Direct assistance for your studio & workflows.",
+    Icon: ShieldCheck,
+  },
 ];
 
-const inputCls =
-  "h-9 w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 outline-none focus:border-[var(--accent-focus)]";
+const TRANSITION_CLS =
+  "transition-[background-color,border-color,color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]";
 
 export default function UpgradeDialog({ planId, onPlanChange, onClose }) {
-  const plan = planOf(planId);
+  const { status, configured, whopConfigured, user } = useSession();
+  const effectivePlanId = user?.plan === "pro" ? "pro" : planId;
+  const plan = planOf(effectivePlanId);
   const isPro = plan.id === "pro";
+
   const [cycle, setCycle] = useState("yearly"); // "monthly" | "yearly"
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
   const [confirmingDowngrade, setConfirmingDowngrade] = useState(false);
-  const [card, setCard] = useState({ name: "", number: "", expiry: "", cvc: "" });
 
   const pro = PLANS.pro;
-  const price = cycle === "yearly" ? pro.priceYearly : pro.priceMonthly;
-  const canSubmit =
-    card.name.trim().length > 1 &&
-    card.number.replace(/\D/g, "").length >= 12 &&
-    card.expiry.trim().length >= 4 &&
-    card.cvc.trim().length >= 3;
+  const monthlyEquivalent = cycle === "yearly" ? pro.priceYearly : pro.priceMonthly;
+  const annualTotal = pro.priceYearly * 12;
+  const regularAnnualTotal = pro.priceMonthly * 12;
 
-  const submit = (e) => {
-    e.preventDefault();
-    if (!canSubmit) return;
-    // Demo checkout: no request is made, no payment is taken — the
-    // "purchase" is just the local plan flip the caller performs.
-    onPlanChange("pro");
-    onClose();
+  const isSignedIn = !configured || status === "signed-in";
+
+  const startWhopCheckout = async () => {
+    setError(null);
+    if (!isSignedIn) {
+      setError("Please sign in first so your Whop subscription links to your account.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/billing/whop/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cycle }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.checkoutUrl) {
+        throw new Error(data?.error || "Could not start Whop checkout");
+      }
+      window.location.href = data.checkoutUrl;
+    } catch (err) {
+      setError(err.message || "Could not start Whop checkout");
+      setBusy(false);
+    }
   };
 
-  const cell = "px-3 py-2 align-top";
-
   return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      onClick={() => !busy && onClose?.()}
+    >
       <div
-        className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-32px)] w-[520px] max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--line)] bg-[var(--surface-content)] shadow-xl"
         role="dialog"
-        aria-label="Plans"
+        aria-modal="true"
+        aria-label="Upgrade to Anchor Pro"
         data-plans="dialog"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-[820px] max-h-[calc(100vh-32px)] overflow-y-auto rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] text-[#171717] dark:text-[#EDEDED] shadow-2xl"
       >
-        <div className="flex items-start justify-between px-5 pt-4">
-          <div>
-            <h2
-              className="font-semibold"
-              style={{ fontSize: "var(--type-heading)" }}
-            >
-              {isPro ? "Your plan: Pro" : "Upgrade to Pro"}
-            </h2>
-            <p className="mt-0.5 text-[var(--type-label)] text-[var(--text-2)]">
-              Current plan: {plan.name}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-md)] hover:bg-[var(--surface-hover)]"
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div
-          className="mx-5 mt-3 rounded-[var(--radius-md)] px-3 py-2 text-[var(--type-label)]"
-          style={{ background: "var(--surface-hover)" }}
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          aria-label="Close plans dialog"
+          className={`absolute top-4 right-4 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[#737373] dark:text-[#85858B] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}
         >
-          <strong>Demo checkout — no payment is taken.</strong> This
-          dialog is a placeholder for a real billing integration: the
-          card form sends nothing, and your plan is stored only in this
-          browser. Please don&apos;t enter a real card number.
-        </div>
+          <X size={16} strokeWidth={1.6} />
+        </button>
 
-        {/* Comparison */}
-        <table className="mt-4 w-full border-collapse text-[var(--type-label)]">
-          <thead>
-            <tr className="border-y border-[var(--line)] text-left">
-              <th className={`${cell} font-medium text-[var(--text-2)]`}></th>
-              <th className={`${cell} font-semibold`}>Free</th>
-              <th className={`${cell} font-semibold`}>Pro</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ROWS.map((row) => (
-              <tr key={row.label} className="border-b border-[var(--line)]">
-                <td className={`${cell} text-[var(--text-2)]`}>{row.label}</td>
-                <td className={cell}>{row.free}</td>
-                <td className={cell}>{row.pro}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {isPro ? (
-          <div className="px-5 py-4">
-            <p className="text-[var(--type-label)] text-[var(--text-2)]">
-              You&apos;re on Pro (demo). Everything above is unlocked in
-              this browser.
-            </p>
-            {confirmingDowngrade ? (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-[var(--type-label)]">
-                  Downgrade to Free? Version history drops to 10 per file
-                  and AI generations to 5/day.
-                </span>
-                <button
-                  className="rounded-[var(--radius-md)] border border-[var(--line)] px-3 py-1.5 font-medium hover:bg-[var(--surface-hover)]"
-                  onClick={() => {
-                    onPlanChange("free");
-                    onClose();
-                  }}
-                >
-                  Confirm downgrade
-                </button>
-                <button
-                  className="px-2 py-1.5 text-[var(--text-2)] hover:underline"
-                  onClick={() => setConfirmingDowngrade(false)}
-                >
-                  Keep Pro
-                </button>
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          {/* Left Pane: Pricing, Billing Toggle, Whop Checkout CTA (Cap + Bolt Screenrove inspiration) */}
+          <div className="md:col-span-5 flex flex-col justify-between p-6 sm:p-7">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] px-2.5 py-1 text-[11px] font-medium text-[#525252] dark:text-[#A1A1A6]">
+                <Layers size={12} className="text-[#0D99FF]" />
+                <span>Anchor Pro</span>
               </div>
-            ) : (
-              <button
-                className="mt-3 rounded-[var(--radius-md)] border border-[var(--line)] px-3 py-1.5 font-medium hover:bg-[var(--surface-hover)]"
-                onClick={() => setConfirmingDowngrade(true)}
-              >
-                Manage plan — downgrade to Free
-              </button>
-            )}
-          </div>
-        ) : (
-          <form onSubmit={submit} className="px-5 py-4">
-            {/* Billing cycle toggle */}
-            <div className="flex items-center gap-3">
-              <div className="flex rounded-[var(--radius-lg)] bg-[var(--surface-hover)] p-0.5">
-                {[
-                  ["monthly", "Monthly"],
-                  ["yearly", "Yearly"],
-                ].map(([key, label]) => (
+
+              <h2 className="mt-4 text-2xl font-semibold tracking-tight text-[#171717] dark:text-[#EDEDED]">
+                {isPro ? "Your Pro plan is active" : "Upgrade to Pro"}
+              </h2>
+              <p className="mt-1 text-xs text-[#737373] dark:text-[#85858B]">
+                {isPro
+                  ? "Full creative limits unlocked across this workspace."
+                  : "Unlock unlimited files, deeper snapshots, and unlimited AI."}
+              </p>
+
+              {/* Billing Cycle Toggle */}
+              {!isPro && (
+                <div className="mt-5">
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#F4F4F5] dark:bg-[#19191B] p-1">
+                    {[
+                      { id: "monthly", label: "Monthly" },
+                      { id: "yearly", label: "Yearly" },
+                    ].map(({ id, label }) => {
+                      const active = cycle === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setCycle(id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${TRANSITION_CLS} ${active
+                            ? "bg-white dark:bg-[#232325] text-[#171717] dark:text-[#EDEDED] shadow-2xs"
+                            : "text-[#737373] dark:text-[#85858B] hover:text-[#171717] dark:hover:text-[#EDEDED]"
+                            }`}
+                        >
+                          <span>{label}</span>
+                          {id === "yearly" && (
+                            <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#047857] dark:text-[#34D399]">
+                              Save 20%
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Price Readout */}
+                  <div className="mt-5 flex items-baseline gap-2">
+                    <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                      ${monthlyEquivalent}
+                    </span>
+                    <span className="text-xs text-[#737373] dark:text-[#85858B]">
+                      / month
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs text-[#525252] dark:text-[#A1A1A6] tabular-nums">
+                    {cycle === "yearly" ? (
+                      <>
+                        Billed annually (${annualTotal}/yr{" "}
+                        <span className="line-through text-[#737373]">
+                          ${regularAnnualTotal}
+                        </span>
+                        )
+                      </>
+                    ) : (
+                      "Billed monthly · cancel anytime"
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-[#DC2626]/25 bg-[#DC2626]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#DC2626] dark:border-[#E5484D]/30 dark:bg-[#E5484D]/10 dark:text-[#F87171]"
+                >
+                  {error}
+                </div>
+              )}
+
+              {!isPro && !whopConfigured && !error && (
+                <p className="mt-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#737373] dark:text-[#85858B]">
+                  Hosted billing activates once Whop credentials (
+                  <code className="font-mono">WHOP_API_KEY</code>) are added to{" "}
+                  <code className="font-mono">.env.local</code>.
+                </p>
+              )}
+            </div>
+
+            {/* Bottom CTA */}
+            <div className="mt-6 space-y-2.5">
+              {isPro ? (
+                confirmingDowngrade ? (
+                  <div className="space-y-2.5 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] p-3.5 text-xs">
+                    <p className="text-[#525252] dark:text-[#A1A1A6]">
+                      Downgrade to Free? Version snapshots cap at 10 per file and 5 active files.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPlanChange?.("free");
+                          onClose?.();
+                        }}
+                        className="h-8 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] px-3 font-medium text-[#DC2626] hover:bg-[#DC2626]/10"
+                      >
+                        Confirm downgrade
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDowngrade(false)}
+                        className="h-8 px-2 text-[#737373] hover:text-[#171717] dark:hover:text-[#EDEDED]"
+                      >
+                        Keep Pro
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                   <button
-                    key={key}
                     type="button"
-                    onClick={() => setCycle(key)}
-                    className="rounded-[var(--radius-md)] px-3 py-1"
-                    style={
-                      cycle === key
-                        ? {
-                            background: "var(--surface-content)",
-                            boxShadow: "0 1px 2px rgba(0,0,0,0.08)",
-                            fontWeight: 500,
-                          }
-                        : { color: "var(--text-2)" }
-                    }
+                    onClick={() => setConfirmingDowngrade(true)}
+                    className={`h-10 w-full rounded-xl border border-[#E4E4E7] dark:border-[#27272A] text-[13px] font-medium hover:bg-[#F4F4F5] dark:hover:bg-[#19191B] ${TRANSITION_CLS}`}
                   >
-                    {label}
+                    Manage or downgrade plan
                   </button>
-                ))}
+                )
+              ) : isSignedIn ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={startWhopCheckout}
+                  className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0D99FF] text-[13px] font-semibold text-white hover:bg-[#007BE5] active:scale-[0.98] disabled:opacity-45 shadow-sm ${TRANSITION_CLS}`}
+                >
+                  <span>
+                    {busy ? "Opening Whop Checkout..." : "Continue to Whop Checkout"}
+                  </span>
+                  <ArrowRight size={15} strokeWidth={1.7} />
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#171717] dark:bg-[#EDEDED] text-[13px] font-semibold text-white dark:text-[#141415] hover:opacity-90 ${TRANSITION_CLS}`}
+                >
+                  <span>Sign in to upgrade</span>
+                  <ArrowRight size={15} strokeWidth={1.7} />
+                </Link>
+              )}
+
+              <div className="flex items-center justify-between text-[11px] text-[#737373] dark:text-[#85858B]">
+                <span>Secured checkout via Whop</span>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="hover:text-[#171717] dark:hover:text-[#EDEDED]"
+                >
+                  Maybe later
+                </button>
               </div>
-              <span className="text-[var(--type-label)] text-[var(--text-2)]">
-                {cycle === "yearly"
-                  ? `$${price}/mo, billed yearly ($${price * 12}/yr)`
-                  : `$${price}/mo, billed monthly`}
+            </div>
+          </div>
+
+          {/* Right Pane: Icon-led 2-column Pro Feature Grid (Cap Screenrove inspiration) */}
+          <div className="md:col-span-7 border-t md:border-t-0 md:border-l border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] p-6 sm:p-7">
+            <div className="flex items-center justify-between pr-8">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#737373] dark:text-[#85858B]">
+                Included with Pro
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#047857] dark:text-[#34D399]">
+                <Check size={12} strokeWidth={2.2} />
+                Everything in Free
               </span>
             </div>
 
-            {/* Demo card form — inert by design, see header comment. */}
-            <div className="mt-4 flex flex-col gap-2">
-              <input
-                className={inputCls}
-                placeholder="Name on card"
-                autoComplete="off"
-                value={card.name}
-                onChange={(e) => setCard({ ...card, name: e.target.value })}
-              />
-              <input
-                className={inputCls}
-                placeholder="Card number (demo — use any digits)"
-                autoComplete="off"
-                inputMode="numeric"
-                value={card.number}
-                onChange={(e) => setCard({ ...card, number: e.target.value })}
-              />
-              <div className="flex gap-2">
-                <input
-                  className={inputCls}
-                  placeholder="MM / YY"
-                  autoComplete="off"
-                  value={card.expiry}
-                  onChange={(e) => setCard({ ...card, expiry: e.target.value })}
-                />
-                <input
-                  className={inputCls}
-                  placeholder="CVC"
-                  autoComplete="off"
-                  inputMode="numeric"
-                  value={card.cvc}
-                  onChange={(e) => setCard({ ...card, cvc: e.target.value })}
-                />
-              </div>
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {PRO_PERKS.map(({ title, desc, Icon }) => (
+                <div
+                  key={title}
+                  className="flex items-start gap-3 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] p-3.5"
+                >
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0D99FF]/10 text-[#0D99FF]">
+                    <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-[#171717] dark:text-[#EDEDED]">
+                      {title}
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#737373] dark:text-[#85858B]">
+                      {desc}
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
 
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="mt-4 h-9 w-full rounded-[var(--radius-lg)] font-medium disabled:opacity-40"
-              style={{
-                background: "var(--btn-primary-bg)",
-                color: "var(--btn-primary-text)",
-              }}
-            >
-              Upgrade to Pro — ${price}/mo (demo)
-            </button>
-          </form>
-        )}
+            {/* Concise Free vs Pro Comparison Bar */}
+            <div className="mt-4 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[#525252] dark:text-[#A1A1A6]">
+                Free tier: 5 files · 10 versions · 5 AI/day
+              </span>
+              <span className="font-medium text-[#0070C9] dark:text-[#38A8FF]">
+                Pro: Unlimited · 30 versions
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
-    </>
+    </div>
   );
 }

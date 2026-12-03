@@ -1,16 +1,39 @@
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
+import { ThemeProvider } from "@/lib/theme-mode";
 
 export const metadata = {
-  title: "Canvas Tool",
+  title: "Anchor — Design Workspace",
   description:
-    "Original browser-based design tool (working codename), built from a behavioural spec.",
+    "Vector and layout design studio crafted for precision, speed, and cloud collaboration.",
+  icons: {
+    icon: "/brand-logo.png",
+  },
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var key = "canvastool:theme";
+                  var stored = window.localStorage.getItem(key);
+                  var mode = (stored === "light" || stored === "dark" || stored === "system") ? stored : "system";
+                  var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+                  var resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+                  var root = document.documentElement;
+                  root.classList.toggle("dark", resolved === "dark");
+                  root.classList.toggle("light", resolved === "light");
+                  root.style.colorScheme = resolved;
+                } catch (e) {}
+              })();
+            `,
+          }}
+        />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -39,7 +62,9 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body className="antialiased font-sans">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <ThemeProvider>{children}</ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );

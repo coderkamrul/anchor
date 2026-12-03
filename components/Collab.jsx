@@ -37,7 +37,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useEditorStore } from "@/lib/store";
-import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useSession } from "@/lib/auth";
 import {
   CURSOR_CHAT_TTL_MS,
@@ -75,8 +74,7 @@ function localGuestName(id) {
 }
 
 export function useCollab(fileId, loaded) {
-  const { user } = useSession();
-  const configured = isSupabaseConfigured();
+  const { user, configured } = useSession();
   const userKey = configured ? (user?.id ?? null) : "local";
 
   useEffect(() => {
@@ -99,8 +97,8 @@ export function useCollab(fileId, loaded) {
     const { mode, channel } = joinCollab({
       fileId,
       identity,
-      supabaseClient: configured && user ? getSupabase() : null,
-      hasSession: Boolean(user),
+      supabaseClient: null,
+      hasSession: false,
       onStatus: (connected) => store.getState().setCollabConnected(connected),
     });
     st.setCollabMode(mode);

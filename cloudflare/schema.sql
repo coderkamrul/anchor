@@ -1,0 +1,62 @@
+-- canvas-tool — Cloudflare D1 (SQLite) schema
+-- =====================================================================
+-- Applied to D1 database "canvas-tool-db"
+--
+-- Tables:
+--   users       user accounts (email + optional scrypt password_hash)
+--   otp_codes   6-digit email OTP verification codes (hashed)
+--   sessions    server-side session tokens (hashed) for HTTP-only cookies
+--   files       one row per design file; doc, versions, and share are
+--               JSON-encoded TEXT columns (mapped by lib/rows.js)
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT,
+  plan TEXT NOT NULL DEFAULT 'free',
+  whop_membership_id TEXT,
+  password_hash TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS otp_codes (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS otp_codes_email_idx
+  ON otp_codes (email, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS sessions_user_idx
+  ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  doc TEXT NOT NULL,
+  versions TEXT NOT NULL DEFAULT '[]',
+  share TEXT NOT NULL DEFAULT '{"access":"anyone","permission":"edit"}',
+  archived INTEGER NOT NULL DEFAULT 0,
+  swatch TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS files_owner_id_idx
+  ON files (owner_id);
+
+CREATE INDEX IF NOT EXISTS files_owner_updated_idx
+  ON files (owner_id, updated_at DESC);

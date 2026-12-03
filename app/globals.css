@@ -1,5 +1,6 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap");
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -29,7 +30,7 @@
   --space-6: 32px;
 
   /* surfaces & borders (light) */
-  --surface-canvas: #eeeeee; /* editor canvas around frames */
+  --surface-canvas: #f2f2f2; /* editor canvas around frames */
   --surface-panel: #f2f2f2; /* sidebars, top bar, dashboard sidebar */
   --surface-content: #ffffff; /* content areas, menus, fields */
   --surface-card: #f9f9f9; /* dashboard file-card previews */
@@ -40,6 +41,7 @@
   /* text */
   --text-1: #1f1f1f; /* primary */
   --text-2: #757575; /* secondary: labels, hints, meta */
+  --text-3: #737373; /* muted: captions, counts */
   --text-primary: #1f1f1f; /* alias of --text-1 */
   --text-secondary: #757575; /* alias of --text-2 */
 
@@ -105,14 +107,34 @@
 }
 
 /* ============================================================================
-   DARK MODE — editor chrome follows the OS/browser colour preference.
+   DARK & LIGHT MODE — UI chrome follows explicit theme class (.light / .dark)
+   or falls back to OS preference when neither class is set.
    Only UI surfaces are remapped here. Canvas design nodes are NEVER touched
    (they carry their own document colours and must render identically in any OS
    theme — that isolation is applied to [data-node-id] elements, NOT here).
    ============================================================================ */
 
+:root.light,
+.light {
+  color-scheme: light;
+  --surface-canvas: #f2f2f2;
+  --surface-panel: #f2f2f2;
+  --surface-content: #ffffff;
+  --surface-card: #f9f9f9;
+  --surface-hover: #e7e7e7;
+  --line: #e2e2e2;
+  --border-default: #e2e2e2;
+  --text-1: #1f1f1f;
+  --text-2: #757575;
+  --text-3: #737373;
+  --text-primary: #1f1f1f;
+  --text-secondary: #757575;
+  --btn-primary-bg: #141414;
+  --btn-primary-text: #ffffff;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     color-scheme: dark;
 
     /* surfaces */
@@ -127,6 +149,7 @@
     /* text */
     --text-1:         #ededed;
     --text-2:         #a1a1aa;
+    --text-3:         #85858b;
     --text-primary:   #ededed;
     --text-secondary: #a1a1aa;
 
@@ -136,7 +159,7 @@
   }
 }
 
-/* Class-based dark mode (for future manual toggle support) */
+/* Class-based dark mode (for manual toggle support) */
 :root.dark,
 .dark {
   color-scheme: dark;
@@ -149,6 +172,7 @@
   --border-default:  #2e2e32;
   --text-1:         #ededed;
   --text-2:         #a1a1aa;
+  --text-3:         #85858b;
   --text-primary:   #ededed;
   --text-secondary: #a1a1aa;
   --btn-primary-bg:   #f4f4f5;

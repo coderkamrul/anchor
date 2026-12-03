@@ -65,7 +65,6 @@ import { planOf } from "@/lib/plans";
 import { useEditorStore, createNode } from "@/lib/store";
 import { preloadDocGoogleFonts } from "@/lib/google-fonts";
 import { signOut, useSession } from "@/lib/auth";
-import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   ArrowLeft,
   Undo2,
@@ -449,8 +448,7 @@ function SharePopover({ fileId, meta, setMeta }) {
  * real payment and says so.
  */
 function AccountArea() {
-  const configured = isSupabaseConfigured();
-  const { user } = useSession();
+  const { user, configured } = useSession();
   const router = useRouter();
   const planId = useEditorStore((s) => s.planId);
   const plan = planOf(planId);
@@ -505,88 +503,6 @@ function AccountArea() {
   );
 }
 
-function UserAvatar() {
-  const [open, setOpen] = useState(false);
-  const configured = isSupabaseConfigured();
-  const { user } = useSession();
-  const router = useRouter();
-  const planId = useEditorStore((s) => s.planId);
-  const plan = planOf(planId);
-
-  const initial = user?.email ? user.email[0].toUpperCase() : "U";
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 text-xs font-semibold text-white shadow-2xs hover:opacity-90 cursor-pointer overflow-hidden ring-1 ring-black/10"
-        title={user?.email || "Account & Settings"}
-      >
-        {user?.user_metadata?.avatar_url ? (
-          <img
-            src={user.user_metadata.avatar_url}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span>{initial}</span>
-        )}
-      </button>
-
-      {open && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 z-50 mt-1.5 w-60 rounded-[var(--radius-xl)] border border-[var(--line)] bg-[var(--surface-content)] p-3 shadow-xl">
-            <div className="flex items-center gap-2 pb-2.5 border-b border-[var(--line)]">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 text-xs font-semibold text-white">
-                {initial}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-[var(--text-1)] truncate">
-                  {user?.email || "Local User"}
-                </div>
-                <div className="text-[10px] text-[var(--text-2)]">
-                  {configured ? "Cloud account" : "Local mode"}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-2.5 flex items-center justify-between text-xs">
-              <span className="text-[var(--text-2)]">Plan</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  useEditorStore.getState().setUpgradeDialogOpen(true);
-                }}
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium bg-[var(--surface-hover)] text-[var(--text-1)] hover:bg-[var(--accent)] hover:text-white transition-colors"
-              >
-                {plan.id === "pro" ? "Pro Plan" : "Upgrade to Pro"}
-              </button>
-            </div>
-
-            {configured && user && (
-              <div className="mt-3 pt-2 border-t border-[var(--line)]">
-                <button
-                  type="button"
-                  className="w-full text-left text-xs text-red-600 dark:text-red-400 hover:underline"
-                  onClick={async () => {
-                    await signOut();
-                    router.replace("/login");
-                  }}
-                >
-                  Sign out
-                </button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 function TopBar({ fileId, meta, setMeta }) {
   const canUndo = useEditorStore((s) => s.history.past.length > 0);
   const canRedo = useEditorStore((s) => s.history.future.length > 0);
@@ -608,7 +524,7 @@ function TopBar({ fileId, meta, setMeta }) {
       className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] bg-[var(--surface-panel)] px-3"
       style={{ height: "var(--layout-topbar-h)" }}
     >
-      <Link href="/" title="Back to files" className={iconBtn}>
+      <Link href="/dashboard" title="Back to files" className={iconBtn}>
         <ArrowLeft size={15} />
       </Link>
       <button
@@ -847,9 +763,9 @@ function AppMainMenuDropdown({ anchorRef, onClose, onOpenHotkeys }) {
         onClick={() => {
           onClose?.();
           try {
-            router.push("/");
+            router.push("/dashboard");
           } catch {
-            window.location.href = "/";
+            window.location.href = "/dashboard";
           }
         }}
         className="w-full h-7 px-2 flex items-center gap-2 rounded-lg text-left hover:bg-[var(--surface-hover)] cursor-pointer transition-colors group"
@@ -1608,18 +1524,16 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
                 }`}
                 title="Main menu"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  className="shrink-0"
-                >
-                  <rect x="2" y="2" width="8" height="8" rx="1.5" />
-                  <path d="M5 14h7a1.5 1.5 0 0 0 1.5-1.5V5" />
-                </svg>
+                <img
+                  src="/brand-logo-light.png"
+                  alt="Anchor"
+                  className="h-5 w-5 rounded-[5px] object-cover shrink-0 block dark:hidden"
+                />
+                <img
+                  src="/brand-logo-dark.png"
+                  alt="Anchor"
+                  className="h-5 w-5 rounded-[5px] object-cover shrink-0 hidden dark:block"
+                />
               </button>
 
               {/* 1-click title edit */}
@@ -2790,20 +2704,16 @@ function FloatingChrome({ meta, fileId, setMeta, onOpenHotkeys }) {
           }`}
           title="Main menu"
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="currentColor"
-            className="shrink-0"
-          >
-            <rect x="1.5" y="4.5" width="8" height="8" rx="1.5" fill="currentColor" fillOpacity="0.8" />
-            <path
-              d="M5.5 3V1.5A1.5 1.5 0 0 1 7 0h7A1.5 1.5 0 0 1 15.5 1.5v7A1.5 1.5 0 0 1 14 10h-1.5V5a2 2 0 0 0-2-2h-5z"
-              fill="currentColor"
-              fillOpacity="0.5"
-            />
-          </svg>
+          <img
+            src="/brand-logo-light.png"
+            alt="Anchor"
+            className="h-5 w-5 rounded-[5px] object-cover shrink-0 block dark:hidden"
+          />
+          <img
+            src="/brand-logo-dark.png"
+            alt="Anchor"
+            className="h-5 w-5 rounded-[5px] object-cover shrink-0 hidden dark:block"
+          />
         </button>
 
         {/* 2. Click on name: user can rename */}
@@ -3093,10 +3003,9 @@ function RightSidebar({ previewing, fileId, meta, setMeta }) {
       {/* Header bar matching reference screenshot */}
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--line)] px-2.5 bg-[var(--surface-panel)]">
         <div className="flex items-center gap-1.5 min-w-0">
-          <UserAvatar />
+          <SaveButton fileId={fileId} />
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <SaveButton fileId={fileId} />
           <ZoomMenu />
           <SharePopover fileId={fileId} meta={meta} setMeta={setMeta} />
         </div>
@@ -3147,8 +3056,7 @@ export default function EditorShell({ fileId }) {
   // M7: a version preview makes the whole editor read-only (below).
   const previewing = useEditorStore((s) => !!s.previewVersionId);
   const router = useRouter();
-  const configured = isSupabaseConfigured();
-  const { status } = useSession();
+  const { status, configured } = useSession();
 
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [isAddSvgOpen, setIsAddSvgOpen] = useState(false);
@@ -3245,9 +3153,9 @@ export default function EditorShell({ fileId }) {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "D" || e.key === "d")) {
         e.preventDefault();
         try {
-          router.push("/");
+          router.push("/dashboard");
         } catch {
-          window.location.href = "/";
+          window.location.href = "/dashboard";
         }
         return;
       }
@@ -3361,12 +3269,15 @@ export default function EditorShell({ fileId }) {
 
   // Configured mode is gated: no session → sign in first.
   useEffect(() => {
-    if (configured && status === "signed-out") router.replace("/login");
+    if (status !== "loading" && configured && status === "signed-out") {
+      router.replace("/login");
+    }
   }, [configured, status, router]);
 
   // Load this file's document (seed + persist on first visit). Async in
   // both modes; the "Loading…" overlay covers the wait.
   useEffect(() => {
+    if (status === "loading") return;
     // In configured mode, wait until the session resolves (and exists).
     if (configured && status !== "signed-in") return;
     let cancelled = false;
