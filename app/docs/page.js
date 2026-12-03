@@ -1,396 +1,348 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { Check, Copy, Search } from "lucide-react";
 import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  Cloud,
-  Copy,
-  KeyRound,
-  Layers,
-  Palette,
-  PenTool,
-  Search,
-  Sparkles,
-} from "lucide-react";
-import { motion } from "motion/react";
-import {
+  DraftingRulers,
   MarketingFooter,
   MarketingHeader,
+  VertexHandles,
 } from "@/components/marketing/MarketingChrome";
 
-const EASE = [0.22, 1, 0.36, 1];
-
-const DOC_TOPICS = [
+const DOC_CATEGORIES = [
   {
-    id: "getting-started",
-    title: "Getting Started & Canvas",
-    summary: "Create artboards, pan with Space+Drag, zoom cleanly, and organize multi-page files.",
-    Icon: BookOpen,
-    badge: "Basics",
-    sections: [
-      {
-        heading: "Creating and opening documents",
-        body: "Open the workspace dashboard at /dashboard to browse Recents, All Files, and Archived documents. Click New blank file or choose a starter frame to jump straight into the vector editor.",
-        code: `Ctrl / Cmd + N   → New blank frame
-Space + Drag     → Pan infinite viewport
-Ctrl / Cmd + 0   → Reset zoom to 100%`,
-      },
-      {
-        heading: "Navigating back without losing progress",
-        body: "Documents autosave automatically on edits, and you can press Ctrl/Cmd + S anytime to trigger a manual save checkpoint. Click the Anchor logo menu or press Ctrl + Shift + D to return cleanly to your Recents dashboard.",
-      },
+    id: "canvas",
+    category: "Canvas",
+    title: "Frames, layers, and precision layout",
+    summary: "Master artboards, nested auto-layout stacks, and alignment guides.",
+    body: [
+      "Every design document in Anchor opens onto an infinite canvas backed by hardware-accelerated transforms. Create frames with the F key, group nested containers cleanly in the layer tree, and adjust padding or gap directly in the Inspector.",
+      "Double-click any frame title to rename an artboard inline, or drag edge handles to test responsive layouts side by side without switching windows.",
     ],
+    codeLabel: "Canvas Frame Anatomy",
+    code: `artboard: "Hero Section" (1440 x 900)
+  ├── stack: Header (61px fixed)
+  ├── stack: Editorial Copy (max 600px, 24px gap)
+  └── frame: Product Window (aspect 1516/826)`,
   },
   {
-    id: "vectors",
-    title: "Vector Editing & Auto-Layout",
-    summary: "Snap Bezier curves, configure responsive stack gaps, and align nested frames.",
-    Icon: PenTool,
-    badge: "Design",
-    sections: [
-      {
-        heading: "Responsive frames & constraint modes",
-        body: "Every Frame supports Freeform positioning or directional Auto-Layout stacks (row / column). Combine Fixed, Hug, and Fill sizing rules on child layers so cards adapt naturally across screen sizes.",
-        code: `Shift + A   → Wrap selection in Auto-Layout frame
-Alt + A     → Align selection left
-V / R / T   → Select / Rectangle / Text tool`,
-      },
-      {
-        heading: "Anchor points & corner precision",
-        body: "Default page backgrounds preserve a calm #F2F2F2 artboard surround while vector shapes support custom fills, radii, opacity, and typography loaded cleanly from Google Fonts.",
-      },
+    id: "export",
+    category: "Export",
+    title: "HTML, CSS, SVG, and PNG output",
+    summary: "Export production-ready vector assets and clean stylesheet tokens.",
+    body: [
+      "Anchor maps canvas frames onto semantic HTML & CSS primitives rather than opaque bitmap layers. Copy structured CSS custom properties or export crisp lossless SVG and PNG deliverables directly from your active artboard.",
+      "Light and Dark surface definitions stay paired so components export with consistent border hairlines and accessible text contrast.",
     ],
+    codeLabel: "tokens.css",
+    code: `:root {
+  --surface-canvas: #080808;
+  --surface-frame: #181818;
+  --ink-primary: #efefe4;
+  --border-hairline: #222222;
+}`,
   },
   {
     id: "tokens",
-    title: "Tokens & Themes",
-    summary: "Keep Light/Dark dashboard chrome separate from immutable artboard document colors.",
-    Icon: Palette,
-    badge: "Systems",
-    sections: [
-      {
-        heading: "Theme isolation guarantee",
-        body: "Switching Anchor's interface between Paper Black (#080808) and Light Cream (#FCFCF9) updates only chrome surfaces. Design nodes render the exact token colors defined inside your file.",
-        code: `{
-  "surface.canvas": "#080808",
-  "surface.panel": "#141416",
-  "accent.blue": "#679EEE",
-  "accent.emerald": "#10B981"
-}`,
-      },
+    category: "Tokens",
+    title: "Tokens and appearance modes",
+    summary: "Maintain warm Cream light surfaces and Obsidian dark themes.",
+    body: [
+      "Switch workspace chrome between Dark (#000000 / #181818) and Light (#FCFCF9 / #EFEFE4) using the header toggle or Settings page. Canvas artboards preserve their explicit document colors independent of chrome appearance.",
+      "Standardize radius steps (4px controls, 8px rows, 12px windows) and spacing multiples of 4px across shared components.",
     ],
+    codeLabel: "Theme Persistence Key",
+    code: `localStorage.getItem("canvastool:theme")
+// Accepted values: "dark" | "light" | "system"
+// Default fallback when unset: "dark"`,
   },
   {
-    id: "cloud",
-    title: "Cloud Persistence & Assets",
-    summary: "Synchronize design JSON to D1, upload images to Cloudflare R2, and keep snapshot history.",
-    Icon: Cloud,
-    badge: "Storage",
-    sections: [
-      {
-        heading: "Snapshots & asset uploads",
-        body: "Anchor stores uploaded images via object storage and renders real miniature thumbnails on every file card in your dashboard. Free accounts keep 10 version snapshots per file; Pro accounts keep 30.",
-      },
+    id: "shortcuts",
+    category: "Shortcuts",
+    title: "Keyboard shortcuts & workflow",
+    summary: "Single-key tool switching, panning, zoom commands, and snapshots.",
+    body: [
+      "Press V for Select, F for Frame, R for Rectangle, O for Ellipse, and T for Text. Hold Space and drag anywhere on the canvas to pan without losing your active selection.",
+      "Press Cmd+Z / Ctrl+Z to undo, or save named snapshot checkpoints from the top inspector bar (up to 10 snapshots per file on Free and 30 on Pro).",
     ],
-  },
-  {
-    id: "auth",
-    title: "Accounts, Email OTP & Google",
-    summary: "Verify new accounts with 6-digit codes, use Google Quick Sign-In, or reset forgotten passwords.",
-    Icon: KeyRound,
-    badge: "Security",
-    sections: [
-      {
-        heading: "Verified signup & password recovery",
-        body: "New password accounts verify ownership via a 6-digit one-time code sent to your email before creating the user record. If you forget your password, click Forgot password? on /login to verify a reset code and set a new password immediately.",
-      },
-      {
-        heading: "Permanent account deletion",
-        body: "You can update your Display Name or permanently delete your account, active sessions, and all cloud design files directly inside /settings under Danger Zone.",
-      },
-    ],
+    codeLabel: "Core Shortcuts",
+    code: `V / F / R / T     Select / Frame / Rectangle / Text
+Space + Drag      Pan across infinite canvas
+Cmd/Ctrl + +/-    Zoom canvas viewport
+Cmd/Ctrl + S      Sync immediate cloud checkpoint`,
   },
   {
     id: "billing",
-    title: "Pro Plan & Keyboard Shortcuts",
-    summary: "Upgrade via Whop checkout and master the fastest canvas & dashboard hotkeys.",
-    Icon: Sparkles,
-    badge: "Plans",
-    sections: [
-      {
-        heading: "Upgrading to Anchor Pro",
-        body: "Anchor Free lets you invite unlimited reviewers and build up to 5 cloud files. Upgrading on /pricing via Whop unlocks unlimited documents, 30 version snapshots per file, and unlimited AI generations.",
-        code: `Ctrl / Cmd + Z         → Undo last action
-Ctrl / Cmd + Shift + Z → Redo
-Ctrl / Cmd + \\         → Hide / show editor UI`,
-      },
+    category: "Billing",
+    title: "Anchor Pro & Whop checkout",
+    summary: "Managing plan upgrades, intervals, and account deletion.",
+    body: [
+      "Anchor Free includes up to 5 cloud files, 10 checkpoints per file, and 5 AI generations daily. Upgrading to Pro via Monthly ($15/mo) or Annual ($12/mo) checkout in Whop activates unlimited files and AI capacity automatically upon webhook confirmation.",
+      "You can delete your workspace account permanently at any time inside Dashboard -> Settings.",
     ],
+    codeLabel: "Webhook Endpoint",
+    code: `POST /api/billing/whop/checkout   // Creates authenticated Whop checkout session
+POST /api/billing/whop/webhook    // Syncs Pro entitlement state automatically`,
+  },
+  {
+    id: "support",
+    category: "Support",
+    title: "FAQ & Troubleshooting",
+    summary: "Authentication, Google OAuth, and browser tips.",
+    body: [
+      "Sign in with either Google OAuth or one-time email verification codes delivered directly to your inbox. If you open an external share link without signing in, view-only access loads immediately.",
+      "For best pointer accuracy on zoom/pan gestures, ensure hardware acceleration is enabled in Chrome, Safari, Edge, or Firefox.",
+    ],
+    codeLabel: "Direct Contact",
+    code: `Email: hello@anchor.uiory.com
+App URL: https://anchor.uiory.com`,
   },
 ];
 
 export default function DocsPage() {
   const [query, setQuery] = useState("");
-  const [activeTopicId, setActiveTopicId] = useState(DOC_TOPICS[0].id);
-  const [copiedCode, setCopiedCode] = useState(null);
+  const [activeId, setActiveId] = useState(DOC_CATEGORIES[0].id);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const filteredTopics = useMemo(() => {
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return DOC_TOPICS;
-    return DOC_TOPICS.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.summary.toLowerCase().includes(q) ||
-        t.sections.some(
-          (s) =>
-            s.heading.toLowerCase().includes(q) ||
-            s.body.toLowerCase().includes(q),
-        ),
+    if (!q) return DOC_CATEGORIES;
+    return DOC_CATEGORIES.filter(
+      (item) =>
+        item.category.toLowerCase().includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        item.summary.toLowerCase().includes(q) ||
+        item.body.some((p) => p.toLowerCase().includes(q))
     );
   }, [query]);
 
-  const activeTopic =
-    filteredTopics.find((t) => t.id === activeTopicId) ||
-    filteredTopics[0] ||
-    DOC_TOPICS[0];
+  const activeDoc =
+    DOC_CATEGORIES.find((d) => d.id === activeId) || DOC_CATEGORIES[0];
 
-  const handleCopyCode = async (text, idx) => {
+  const handleSelectTopic = (id) => {
+    setActiveId(id);
+    const reader = document.getElementById("docs-reader");
+    if (reader) {
+      reader.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const copyBlock = async () => {
     try {
-      await navigator.clipboard.writeText(text);
-      setCopiedCode(idx);
-      setTimeout(() => setCopiedCode(null), 1600);
+      await navigator.clipboard.writeText(activeDoc.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1600);
     } catch {
       // ignore clipboard errors
     }
   };
 
+  const copyTeamEmail = async () => {
+    try {
+      await navigator.clipboard.writeText("hello@anchor.uiory.com");
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      window.location.href = "mailto:hello@anchor.uiory.com";
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#FCFCF9] dark:bg-[#080808] text-[#181818] dark:text-[#FCFCF9] font-sans antialiased selection:bg-[#679EEE]/25">
+    <div className="relative min-h-dvh w-full overflow-x-clip bg-[#EFEFE4] text-[#010101] dark:bg-[#000000] dark:text-[#EFEFE4]">
       <MarketingHeader />
 
-      {/* 1. Docs Hero + Search */}
-      <section className="relative overflow-hidden border-b border-black/[0.08] dark:border-white/[0.08]">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-28 left-1/2 h-[340px] w-[700px] -translate-x-1/2 rounded-full blur-3xl opacity-20"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(103,158,238,0.45) 0%, transparent 72%)",
-          }}
-        />
+      <main className="relative w-full overflow-hidden">
+        <DraftingRulers />
 
-        <div className="relative mx-auto max-w-[1200px] px-5 pt-16 pb-14 sm:px-8 sm:pt-20">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: EASE }}
-            className="max-w-2xl"
-          >
-            <div className="font-mono text-xs uppercase tracking-[0.2em] text-[#679EEE]">
-              Anchor Docs
+        <div className="relative z-10 pt-[61px] pb-24 lg:pb-36">
+          <div className="mx-auto w-full max-w-[1080px] min-[1360px]:max-w-[1321px] px-4 sm:px-7 min-[1360px]:px-0">
+            {/* Bottom-aligned Header Box matching paper.design/docs */}
+            <div className="relative flex min-h-[240px] lg:min-h-[340px] flex-col justify-end gap-8 p-8 sm:p-12 lg:p-14 border border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]">
+              <VertexHandles topLeft={false} topRight={false} />
+
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                <h1 className="text-[36px] sm:text-[44px] lg:text-[56px] font-light leading-[1.02] tracking-[-0.025em] text-[#010101] dark:text-[#EFEFE4]">
+                  Anchor Docs
+                  <br />
+                  <span className="text-[#909090]">how to use Anchor</span>
+                </h1>
+
+                <div className="relative w-full lg:w-[300px]">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#909090] stroke-[1.5]" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search documentation"
+                    aria-label="Search documentation"
+                    className="h-10 w-full rounded-[4px] border border-[#D7D7D6] dark:border-[#242424] bg-[#F5F5F2] dark:bg-[#111111] pl-9 pr-3 text-[14px] text-[#010101] dark:text-[#EFEFE4] placeholder:text-[#909090] focus:border-[#2D6FCD] dark:focus:border-[#81ADEC] focus:outline-none transition-colors"
+                  />
+                </div>
+              </div>
             </div>
-            <h1 className="mt-3 text-[40px] sm:text-[52px] font-medium leading-[1.06] tracking-[-0.04em] text-[#181818] dark:text-white">
-              how to use Anchor
-            </h1>
-            <p className="mt-3 text-sm sm:text-base text-[#666666] dark:text-[#909090]">
-              Guides, tokens, keyboard shortcuts, and account setup for your design workspace.
-            </p>
 
-            {/* Interactive Search Bar */}
-            <div className="mt-7 relative max-w-md">
-              <Search
-                size={15}
-                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#909090]"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search docs (e.g. tokens, OTP, shortcuts)..."
-                aria-label="Search documentation"
-                className="h-11 w-full rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#121214] pl-10 pr-4 text-xs text-[#181818] dark:text-white placeholder:text-[#909090] outline-none focus:border-[#679EEE]"
-              />
-            </div>
-          </motion.div>
-
-          {/* Top Paper-style Topic Cards Grid */}
-          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredTopics.map(({ id, title, summary, Icon, badge }, i) => {
-              const selected = activeTopic.id === id;
-              return (
-                <motion.button
-                  key={id}
-                  id={id}
-                  type="button"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: i * 0.04, ease: EASE }}
-                  whileHover={{ y: -2 }}
-                  onClick={() => setActiveTopicId(id)}
-                  className={`group flex flex-col justify-between rounded-2xl border p-5 text-left transition-colors ${selected
-                    ? "border-[#679EEE] bg-white dark:bg-[#121318] shadow-[0_8px_28px_rgba(103,158,238,0.12)]"
-                    : "border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#101012] hover:border-[#679EEE]/40"
-                    }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#181818] text-[#679EEE]">
-                        <Icon size={15} />
-                      </div>
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#909090]">
-                        {badge}
-                      </span>
-                    </div>
-                    <h2 className="mt-4 text-[15px] font-medium text-[#181818] dark:text-white">
-                      {title}
-                    </h2>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#666666] dark:text-[#909090]">
-                      {summary}
+            {/* 2-Column Documentation Topics Grid matching paper.design/docs */}
+            <div className="relative border-x border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]">
+              <div className="grid grid-cols-1 lg:grid-cols-2">
+                {filtered.length === 0 ? (
+                  <div className="lg:col-span-2 p-12 border-b border-[#D7D7D6] dark:border-[#222222]">
+                    <p className="text-[15px] text-[#909090]">
+                      No documentation topics matched &ldquo;{query}&rdquo;.
                     </p>
                   </div>
-                  <span className="mt-4 inline-flex items-center gap-1 font-mono text-[11px] text-[#2D6FCD] dark:text-[#81ADEC]">
-                    <span>{selected ? "reading below" : "read more →"}</span>
-                  </span>
-                </motion.button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Interactive Guide Reader */}
-      <section className="mx-auto max-w-[1200px] px-5 py-16 sm:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-          {/* Sticky Sidebar Index */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24 lg:self-start space-y-2">
-            <div className="px-3 font-mono text-[11px] uppercase tracking-wider text-[#666666] dark:text-[#666666]">
-              Documentation Index
-            </div>
-            <div className="space-y-1">
-              {DOC_TOPICS.map(({ id, title, Icon }) => {
-                const selected = activeTopic.id === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setActiveTopicId(id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors ${selected
-                      ? "bg-[#181818] dark:bg-white text-[#FCFCF9] dark:text-[#080808]"
-                      : "text-[#666666] dark:text-[#909090] hover:bg-black/5 dark:hover:bg-white/5 hover:text-[#181818] dark:hover:text-white"
-                      }`}
-                  >
-                    <Icon size={14} className="shrink-0" />
-                    <span className="truncate">{title}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          {/* Active Topic Content */}
-          <motion.article
-            key={activeTopic.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: EASE }}
-            className="lg:col-span-8 space-y-8 rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#0D0D0F] p-6 sm:p-10"
-          >
-            <div className="border-b border-black/[0.08] dark:border-white/[0.08] pb-6">
-              <div className="font-mono text-xs text-[#679EEE]">
-                {activeTopic.badge}
-              </div>
-              <h2 className="mt-2 text-2xl sm:text-3xl font-medium tracking-tight">
-                {activeTopic.title}
-              </h2>
-              <p className="mt-2 text-sm text-[#666666] dark:text-[#909090]">
-                {activeTopic.summary}
-              </p>
-            </div>
-
-            <div className="space-y-8">
-              {activeTopic.sections.map((sec, idx) => (
-                <div key={sec.heading} className="space-y-3">
-                  <h3 className="text-base font-medium text-[#181818] dark:text-white">
-                    {sec.heading}
-                  </h3>
-                  <p className="text-xs sm:text-sm leading-relaxed text-[#5B5B5B] dark:text-[#A8A8A8]">
-                    {sec.body}
-                  </p>
-                  {sec.code && (
-                    <div className="relative rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-[#141416] p-4 text-[#FCFCF9]">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(sec.code, idx)}
-                        className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 py-1 font-mono text-[10px] text-[#A8A8A8] hover:text-white"
+                ) : (
+                  filtered.map((item) => {
+                    const isSelected = item.id === activeDoc.id;
+                    return (
+                      <div
+                        key={item.id}
+                        id={item.id}
+                        className="flex min-h-[260px] flex-col items-start justify-between gap-8 p-8 sm:p-12 border-b border-[#D7D7D6] dark:border-[#222222] lg:odd:border-r transition-colors"
                       >
-                        {copiedCode === idx ? (
-                          <>
-                            <Check size={11} className="text-[#10B981]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={11} />
-                            <span>Copy</span>
-                          </>
-                        )}
-                      </button>
-                      <pre className="overflow-x-auto pr-16 font-mono text-xs leading-6 text-[#D7D7D6]">
-                        {sec.code}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </motion.article>
-        </div>
+                        <div className="flex flex-col gap-2.5">
+                          <span className="text-[15px] text-[#909090]">
+                            {item.category}
+                          </span>
+                          <h2 className="text-[16px] font-medium text-[#010101] dark:text-[#EFEFE4]">
+                            {item.title}
+                          </h2>
+                          <p className="text-[15px] leading-[24px] text-[#909090]">
+                            {item.summary}
+                          </p>
+                        </div>
 
-        {/* Bottom Support Callout matching paper.design/docs */}
-        <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-[#EFEFE4] dark:bg-[#101012] p-8 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-xl font-medium tracking-tight text-[#181818] dark:text-white">
-              Have more questions?
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-[#5B5B5B] dark:text-[#909090]">
-              Reach out anytime or jump straight into your workspace.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText("hello@anchor.uiory.com");
-                  setCopiedEmail(true);
-                  setTimeout(() => setCopiedEmail(false), 1600);
-                } catch {}
-              }}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-black/12 dark:border-white/15 bg-white dark:bg-[#181818] px-4 font-mono text-xs"
-            >
-              {copiedEmail ? (
-                <>
-                  <Check size={13} className="text-[#10B981]" />
-                  <span>Copied email</span>
-                </>
-              ) : (
-                <span>hello@anchor.uiory.com</span>
-              )}
-            </button>
-            <Link
-              href="/dashboard"
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#181818] dark:bg-white px-5 text-xs font-medium text-white dark:text-[#080808]"
-            >
-              <Layers size={14} />
-              <span>Open Workspace</span>
-              <ArrowRight size={13} />
-            </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTopic(item.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-[4px] px-3.5 py-1.5 text-[14px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] cursor-pointer ${
+                            isSelected
+                              ? "bg-[#010101] text-[#FCFCF9] dark:bg-[#EFEFE4] dark:text-[#181818]"
+                              : "bg-[#EAEAE7] text-[#010101] hover:bg-[#D7D7D6] dark:bg-[#181818] dark:text-[#EFEFE4] dark:hover:bg-[#222222]"
+                          }`}
+                        >
+                          <span>{isSelected ? "reading" : "read more"}</span>
+                          <span aria-hidden="true">&rarr;</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+
+                {/* Active Topic Reader Panel inside the grid */}
+                <div
+                  id="docs-reader"
+                  className="relative lg:col-span-2 p-8 sm:p-12 lg:p-14 border-b border-[#D7D7D6] dark:border-[#222222] bg-[#F5F5F2] dark:bg-[#0B0B0B]"
+                >
+                  <VertexHandles topLeft={false} topRight={false} />
+                  <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-8 lg:gap-12">
+                    <nav aria-label="Documentation topics" className="flex flex-col gap-1">
+                      <div className="mb-2 text-[12px] font-mono text-[#909090]">
+                        Index
+                      </div>
+                      {DOC_CATEGORIES.map((item) => {
+                        const active = item.id === activeDoc.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setActiveId(item.id)}
+                            className={`flex items-center justify-between rounded-[4px] px-2.5 py-1.5 text-left text-[14px] transition-colors cursor-pointer ${
+                              active
+                                ? "bg-[#FCFCF9] text-[#010101] font-medium dark:bg-[#181818] dark:text-[#EFEFE4]"
+                                : "text-[#5B5B5B] hover:text-[#010101] dark:text-[#909090] dark:hover:text-[#EFEFE4]"
+                            }`}
+                          >
+                            <span>{item.category}</span>
+                            {active && (
+                              <span className="h-1.5 w-1.5 rounded-[1px] bg-[#2D6FCD] dark:bg-[#81ADEC]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </nav>
+
+                    <article className="flex flex-col gap-5 max-w-[720px]">
+                      <div className="text-[13px] font-mono text-[#909090]">
+                        {activeDoc.category} / Reference
+                      </div>
+                      <h3 className="text-[24px] sm:text-[28px] font-light tracking-[-0.02em] text-[#010101] dark:text-[#EFEFE4]">
+                        {activeDoc.title}
+                      </h3>
+                      {activeDoc.body.map((paragraph, i) => (
+                        <p
+                          key={i}
+                          className="text-[15px] leading-[26px] text-[#010101]/80 dark:text-[#EFEFE4]/80"
+                        >
+                          {paragraph}
+                        </p>
+                      ))}
+
+                      <div className="mt-2 overflow-hidden rounded-[6px] border border-[#D7D7D6] dark:border-[#242424] bg-[#FCFCF9] dark:bg-[#050505]">
+                        <div className="flex items-center justify-between border-b border-[#D7D7D6] dark:border-[#222222] px-4 py-2 text-[12px] font-mono text-[#909090]">
+                          <span>{activeDoc.codeLabel}</span>
+                          <button
+                            type="button"
+                            onClick={copyBlock}
+                            className="inline-flex items-center gap-1.5 hover:text-[#010101] dark:hover:text-[#EFEFE4] transition-colors cursor-pointer"
+                          >
+                            {copiedCode ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.65] text-[#010101] dark:text-[#EFEFE4]">
+                          <code>{activeDoc.code}</code>
+                        </pre>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+
+                {/* Full-span Contact cell matching paper.design/docs */}
+                <div className="relative lg:col-span-2 flex min-h-[240px] flex-col items-start justify-between gap-8 p-8 sm:p-12 border-b border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]">
+                  <VertexHandles topLeft={false} topRight={false} />
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[15px] text-[#909090]">Contact</span>
+                    <h2 className="text-[16px] font-medium text-[#010101] dark:text-[#EFEFE4]">
+                      Have more questions?
+                    </h2>
+                    <p className="text-[15px] text-[#909090]">
+                      Reach out to the team and we will get back to you
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-6">
+                    <button
+                      type="button"
+                      onClick={copyTeamEmail}
+                      className="text-[15px] text-[#909090] hover:text-[#010101] dark:hover:text-[#EFEFE4] transition-colors cursor-pointer"
+                    >
+                      {copiedEmail
+                        ? "copied hello@anchor.uiory.com"
+                        : "hello@anchor.uiory.com"}
+                    </button>
+                    <Link
+                      href="/dashboard"
+                      className="text-[15px] text-[#010101] hover:text-[#2D6FCD] dark:text-[#EFEFE4] dark:hover:text-[#81ADEC] transition-colors"
+                    >
+                      open workspace &rarr;
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-      </section>
+      </main>
 
       <MarketingFooter />
     </div>

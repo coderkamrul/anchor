@@ -372,3 +372,102 @@ aside svg {
   background: transparent !important;
 }
 
+/* ==========================================================================
+   Anchor Marketing Blueprint & Paper-Craft Motion Utilities
+   Scoped strictly to .paper-surface so canvas editor chrome is untouched.
+   ========================================================================== */
+
+@keyframes paper-enter {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes paper-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.paper-enter {
+  animation: paper-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.paper-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: paper-marquee 34s linear infinite;
+}
+
+.paper-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-enter {
+    animation: none;
+  }
+  .paper-marquee-track {
+    animation: none;
+  }
+}
+
+.paper-grid-120 {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.06) 1px, transparent 1px);
+  background-size: 120px 120px;
+  background-position: calc(50% + 60px) 0px;
+}
+
+.dark .paper-grid-120 {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+
+.paper-grid-10 {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 1px, transparent 1px);
+  background-size: 10px 10px;
+  background-position: -0.5px -1px;
+}
+
+.dark .paper-grid-10 {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+}
+
+.paper-ruler-y {
+  background-image: repeating-linear-gradient(
+    to right,
+    currentColor 0,
+    currentColor 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+.paper-ruler-x {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    currentColor 0,
+    currentColor 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+
