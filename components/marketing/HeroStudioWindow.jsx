@@ -7,6 +7,28 @@ import {
   MobileScreensArtboard,
   SHOWCASE_AVATARS,
 } from "@/components/marketing/showcase-data";
+import {
+  AgentAvatarBadge,
+  CheckGlyph,
+  DashboardGridIcon,
+  DownCaretIcon,
+  InspectorAngleIcon,
+  InspectorCheckerIcon,
+  InspectorDropIcon,
+  InspectorExpandIcon,
+  InspectorEyeIcon,
+  LayerKindIcon,
+  MinusGlyph,
+  PageDocLayerIcon,
+  PlusGlyph,
+  STUDIO_TOOL_GROUPS,
+  SidebarCollapseIcon,
+  TabCloseIcon,
+  TabPageIcon,
+  TerminalPromptArrow,
+  TerminalStatusDot,
+  TwistyChevronIcon,
+} from "@/components/marketing/studio-icons";
 
 const SEQUENCE_STEPS = [
   {
@@ -16,9 +38,9 @@ const SEQUENCE_STEPS = [
     visibleTracks: 5,
     logs: [
       "anchor - get_selection -> Selected: Northbound (empty)",
-      "fetch(\"https://api.northbound.fm/v1/playlists/vinyl-sundays\") -> 200 OK · 10 tracks",
-      "anchor - create_artboard -> Playlist / Desktop (1075×649)",
-      "anchor - write_html -> Cover art + Rows 1–5 written",
+      "fetch(\"https://api.northbound.fm/v1/playlists/vinyl-sundays\") -> 200 OK",
+      "anchor - create_artboard -> Playlist / Desktop (1075x649)",
+      "anchor - write_html -> Cover art + Rows 1-5 written",
     ],
     selection: {
       name: "Desktop / Playlist",
@@ -34,8 +56,8 @@ const SEQUENCE_STEPS = [
     prompt: "populate remaining rows & player bar",
     visibleTracks: 10,
     logs: [
-      "anchor - write_html -> Row 6: Worn Edges — Margot & The Spindles",
-      "anchor - write_html -> Row 8: 45 RPM Heart — Vinyl Jones",
+      "anchor - write_html -> Row 6: Worn Edges - Margot & The Spindles",
+      "anchor - write_html -> Row 8: 45 RPM Heart - Vinyl Jones",
       "anchor - write_html -> Row 10: Last Track Home + Transport bar",
       "Playlist screen written, populated from Northbound catalog.",
     ],
@@ -53,10 +75,10 @@ const SEQUENCE_STEPS = [
     prompt: "now generate the mobile screens",
     visibleTracks: 10,
     logs: [
-      "Generating 3 mobile screens at 390×844.",
-      "anchor - create_artboard -> Mobile / Home (390×844)",
-      "anchor - create_artboard -> Mobile / Playlist (390×844)",
-      "anchor - create_artboard -> Mobile / Library (390×844)",
+      "Generating 3 mobile screens at 390x844.",
+      "anchor - create_artboard -> Mobile / Home (390x844)",
+      "anchor - create_artboard -> Mobile / Playlist (390x844)",
+      "anchor - create_artboard -> Mobile / Library (390x844)",
     ],
     selection: {
       name: "Mobile / Playlist",
@@ -69,21 +91,23 @@ const SEQUENCE_STEPS = [
 ];
 
 const LAYER_TREE = [
-  { label: "Desktop / Playlist — Dark", depth: 0, kind: "frame" },
-  { label: "Top Bar", depth: 1, kind: "stack" },
-  { label: "Brand Nav", depth: 2, kind: "stack" },
-  { label: "Search Bar", depth: 2, kind: "stack" },
-  { label: "User Avatar", depth: 2, kind: "image" },
-  { label: "Main Content", depth: 1, kind: "stack" },
-  { label: "Playlist Header", depth: 2, kind: "stack" },
-  { label: "Vinyl Artwork", depth: 3, kind: "image" },
-  { label: "Playlist Tracklist", depth: 2, kind: "stack" },
-  { label: "Transport Bar", depth: 1, kind: "frame" },
+  { label: "Desktop / Playlist - Dark", depth: 0, kind: "frame", hasChildren: true },
+  { label: "Top Bar", depth: 1, kind: "stack", hasChildren: true },
+  { label: "Brand Nav", depth: 2, kind: "stack", hasChildren: true, collapsed: true },
+  { label: "Search Bar", depth: 2, kind: "stack", hasChildren: true, collapsed: true },
+  { label: "User Avatar", depth: 2, kind: "image", hasChildren: false },
+  { label: "User Name", depth: 2, kind: "text", hasChildren: false },
+  { label: "Main Content", depth: 1, kind: "stack", hasChildren: true },
+  { label: "Playlist Header", depth: 2, kind: "frame", hasChildren: true },
+  { label: "Vinyl Artwork", depth: 3, kind: "image", hasChildren: false },
+  { label: "Track Count", depth: 3, kind: "text", hasChildren: false },
+  { label: "Playlist Tracklist", depth: 2, kind: "stack", hasChildren: false },
+  { label: "Transport Bar", depth: 1, kind: "frame", hasChildren: false },
 ];
 
 /**
- * Animated Anchor Studio window inside the Hero section featuring real editorial
- * album/artist photography, live agent logs, and choreographed Desktop -> Mobile canvas panning.
+ * Animated Anchor Studio window inside the Hero section featuring exact geometric
+ * SVG chrome, real editorial album photography, and choreographed Desktop -> Mobile pan.
  */
 export default function HeroStudioWindow() {
   const [stepIdx, setStepIdx] = useState(0);
@@ -114,29 +138,28 @@ export default function HeroStudioWindow() {
             </div>
 
             <div className="flex h-[26px] items-center gap-1.5 rounded-[6px] px-2 text-[#444] dark:text-[#C8C8C4]">
-              <svg width="13" height="13" viewBox="0 0 15 15" fill="none">
-                <rect x="1.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.2" />
-                <rect x="8.5" y="1.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.2" />
-                <rect x="1.5" y="8.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.2" />
-                <rect x="8.5" y="8.5" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.2" />
-              </svg>
+              <DashboardGridIcon className="h-[13px] w-[13px]" />
               <span className="font-medium">Dashboard</span>
             </div>
 
             <span className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
 
-            <span className="hidden rounded-[5px] px-2 py-1 text-[#777] sm:inline-block dark:text-[#8E8E93]">
-              Log in page
+            <span className="hidden items-center gap-1.5 rounded-[5px] px-2 py-1 text-[#777] sm:inline-flex dark:text-[#8E8E93]">
+              <TabPageIcon className="h-[16px] w-[16px]" />
+              <span>Log in page</span>
             </span>
-            <span className="flex items-center gap-2 rounded-[5px] bg-white px-2.5 py-1 font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#25252A] dark:text-[#EFEFE4]">
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] bg-white px-2.5 py-1 font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#25252A] dark:text-[#EFEFE4]">
+              <TabPageIcon className="h-[16px] w-[16px] text-[#4C8EEF]" />
               <span>UI V2</span>
-              <span className="text-[10px] opacity-60">×</span>
+              <TabCloseIcon className="ml-0.5 h-[10px] w-[10px] text-[#777] dark:text-[#8E8E93]" />
             </span>
-            <span className="hidden rounded-[5px] px-2 py-1 text-[#777] md:inline-block dark:text-[#8E8E93]">
-              Brand
+            <span className="hidden items-center gap-1.5 rounded-[5px] px-2 py-1 text-[#777] md:inline-flex dark:text-[#8E8E93]">
+              <TabPageIcon className="h-[16px] w-[16px]" />
+              <span>Brand</span>
             </span>
-            <span className="hidden rounded-[5px] px-2 py-1 text-[#777] md:inline-block dark:text-[#8E8E93]">
-              Marketing
+            <span className="hidden items-center gap-1.5 rounded-[5px] px-2 py-1 text-[#777] md:inline-flex dark:text-[#8E8E93]">
+              <TabPageIcon className="h-[16px] w-[16px]" />
+              <span>Marketing</span>
             </span>
           </div>
 
@@ -174,7 +197,7 @@ export default function HeroStudioWindow() {
         {/* Main Workspace Split */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Left Panel: Pages & Layers */}
-          <aside className="hidden w-[226px] shrink-0 flex-col border-r border-black/[0.08] bg-[#F5F5F2] text-[11px] text-[#333] lg:flex dark:border-white/[0.08] dark:bg-[#17171A] dark:text-[#D4D4D8]">
+          <aside className="hidden w-[228px] shrink-0 flex-col border-r border-black/[0.08] bg-[#F5F5F2] text-[11px] text-[#333] lg:flex dark:border-white/[0.08] dark:bg-[#17171A] dark:text-[#D4D4D8]">
             <div className="flex items-center justify-between border-b border-black/[0.06] px-3 py-2 dark:border-white/[0.06]">
               <div className="flex items-center gap-2">
                 <img
@@ -191,14 +214,17 @@ export default function HeroStudioWindow() {
                   UI V2
                 </span>
               </div>
-              <span className="font-mono text-[10px] text-[#888]">⌘K</span>
+              <SidebarCollapseIcon className="h-[11px] w-[14px] text-[#777] dark:text-[#8E8E93]" />
             </div>
 
             {/* Pages */}
-            <div className="border-b border-black/[0.06] px-3 py-2 dark:border-white/[0.06]">
-              <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-medium text-[#777] dark:text-[#8E8E93]">
-                <span>Pages</span>
-                <span>+</span>
+            <div className="border-b border-black/[0.06] px-2.5 py-2 dark:border-white/[0.06]">
+              <div className="mb-1.5 flex items-center justify-between px-1 text-[10.5px] font-medium text-[#666] dark:text-[#98989F]">
+                <span className="inline-flex items-center gap-1.5">
+                  <TwistyChevronIcon />
+                  <span>Pages</span>
+                </span>
+                <PlusGlyph size={9} />
               </div>
               {[
                 { name: "UI", key: "ui" },
@@ -224,8 +250,11 @@ export default function HeroStudioWindow() {
                         : "text-[#666] hover:bg-black/[0.03] dark:text-[#98989F] dark:hover:bg-white/[0.04]"
                     }`}
                   >
-                    <span>{pg.name}</span>
-                    {isSelected && <span className="text-[10px]">✓</span>}
+                    <span className="inline-flex items-center gap-1.5">
+                      <PageDocLayerIcon />
+                      <span>{pg.name}</span>
+                    </span>
+                    {isSelected && <CheckGlyph size={10} />}
                   </button>
                 );
               })}
@@ -233,48 +262,70 @@ export default function HeroStudioWindow() {
 
             {/* Layers */}
             <div className="flex-1 overflow-hidden px-2 py-2">
-              {LAYER_TREE.map((layer, idx) => (
-                <div
-                  key={layer.label}
-                  className={`flex items-center gap-1.5 rounded-[4px] py-[4px] pr-2 text-[11px] ${
-                    idx === 0 || (isMobile && idx === 6)
-                      ? "bg-[#4C8EEF]/14 text-[#111] dark:text-[#EFEFE4]"
-                      : "text-[#555] dark:text-[#A1A1AA]"
-                  }`}
-                  style={{ paddingLeft: 8 + layer.depth * 10 }}
-                >
-                  <span className="text-[8px] opacity-60">
-                    {layer.kind === "image" ? "◫" : "⌗"}
-                  </span>
-                  <span className="truncate">{layer.label}</span>
-                </div>
-              ))}
+              {LAYER_TREE.map((layer, idx) => {
+                const isHighlighted = idx === 0 || (isMobile && idx === 7);
+                return (
+                  <div
+                    key={layer.label}
+                    className={`flex items-center gap-1.5 rounded-[4px] py-[4px] pr-2 text-[11px] ${
+                      isHighlighted
+                        ? "bg-[#4C8EEF]/14 text-[#111] dark:text-[#EFEFE4]"
+                        : "text-[#555] dark:text-[#A1A1AA]"
+                    }`}
+                    style={{ paddingLeft: 6 + layer.depth * 11 }}
+                  >
+                    <span className="inline-flex w-3 shrink-0 justify-center text-[#777] dark:text-[#8E8E93]">
+                      {layer.hasChildren ? (
+                        <TwistyChevronIcon collapsed={layer.collapsed} />
+                      ) : null}
+                    </span>
+                    <span className="inline-flex shrink-0 text-[#777] dark:text-[#8E8E93]">
+                      <LayerKindIcon kind={layer.kind} />
+                    </span>
+                    <span className="truncate">{layer.label}</span>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="border-t border-black/[0.06] px-3 py-2 text-[10px] text-[#777] dark:border-white/[0.06] dark:text-[#787880]">
-              What&apos;s new • Feedback
+            <div className="flex items-center gap-2 border-t border-black/[0.06] px-3 py-2 text-[10px] text-[#777] dark:border-white/[0.06] dark:text-[#787880]">
+              <span>What&apos;s new</span>
+              <span>/</span>
+              <span>Feedback</span>
             </div>
           </aside>
 
-          {/* Left Tool Rail */}
-          <div className="hidden w-[36px] shrink-0 flex-col items-center gap-2 border-r border-black/[0.08] bg-[#F5F5F2] py-2 sm:flex dark:border-white/[0.08] dark:bg-[#17171A]">
-            {["↖", "✋", "⌗", "□", "✒", "Aa", "+"].map((glyph, idx) => (
-              <div
-                key={glyph}
-                className={`flex h-7 w-7 items-center justify-center rounded-[5px] text-[12px] ${
-                  idx === 0
-                    ? "bg-white text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#27272C] dark:text-[#EFEFE4]"
-                    : "text-[#777] dark:text-[#8E8E93]"
-                }`}
-              >
-                {glyph}
-              </div>
+          {/* Left Tool Rail with Exact Vector Icons */}
+          <div className="hidden w-[40px] shrink-0 flex-col items-center border-r border-black/[0.08] bg-[#F5F5F2] py-1.5 sm:flex dark:border-white/[0.08] dark:bg-[#17171A]">
+            {STUDIO_TOOL_GROUPS.map((group, groupIdx) => (
+              <React.Fragment key={groupIdx}>
+                {groupIdx > 0 && (
+                  <div className="my-1.5 h-px w-4 bg-black/[0.09] dark:bg-white/[0.09]" />
+                )}
+                <div className="flex flex-col gap-0.5">
+                  {group.map((tool) => {
+                    const isActive = tool.id === "pointer";
+                    return (
+                      <div
+                        key={tool.id}
+                        title={tool.label}
+                        className={`flex h-8 w-8 items-center justify-center rounded-[6px] ${
+                          isActive
+                            ? "bg-white text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#27272C] dark:text-[#EFEFE4]"
+                            : "text-[#777] dark:text-[#787880]"
+                        }`}
+                      >
+                        {tool.render()}
+                      </div>
+                    );
+                  })}
+                </div>
+              </React.Fragment>
             ))}
           </div>
 
           {/* Center Infinite Canvas */}
           <div className="relative min-w-0 flex-1 overflow-hidden bg-[#E5E5E0] dark:bg-[#0D0D10]">
-            {/* Subtle drafting grid inside studio viewport */}
             <div
               className="pointer-events-none absolute inset-0 opacity-45 dark:opacity-25"
               style={{
@@ -293,22 +344,16 @@ export default function HeroStudioWindow() {
               {/* Artboard 1: Desktop Playlist */}
               <div className="w-full">
                 <div className="mb-1.5 flex items-center justify-between font-mono text-[10px]">
-                  <span
-                    className={!isMobile ? "text-[#4C8EEF]" : "text-[#7A7E87]"}
-                  >
+                  <span className={!isMobile ? "text-[#4C8EEF]" : "text-[#7A7E87]"}>
                     Playlist / Desktop
                   </span>
-                  <span
-                    className={!isMobile ? "text-[#4C8EEF]" : "text-[#7A7E87]"}
-                  >
-                    1075×649
+                  <span className={!isMobile ? "text-[#4C8EEF]" : "text-[#7A7E87]"}>
+                    1075x649
                   </span>
                 </div>
                 <div
                   className={`aspect-[1075/649] w-full overflow-hidden rounded-[6px] shadow-[0_22px_50px_rgba(0,0,0,0.4)] transition-shadow duration-300 ${
-                    !isMobile
-                      ? "ring-1 ring-[#4C8EEF]"
-                      : "ring-1 ring-white/10"
+                    !isMobile ? "ring-1 ring-[#4C8EEF]" : "ring-1 ring-white/10"
                   }`}
                 >
                   <DesktopPlaylistArtboard
@@ -328,8 +373,8 @@ export default function HeroStudioWindow() {
               </div>
             </motion.div>
 
-            {/* Floating Live Terminal Overlay (left-bottom like Paper) */}
-            <div className="absolute bottom-4 left-4 z-20 hidden w-[332px] overflow-hidden rounded-[10px] border border-black/[0.1] bg-[#FCFCF9]/95 shadow-[0_14px_34px_rgba(0,0,0,0.28)] backdrop-blur-sm md:block dark:border-white/[0.1] dark:bg-[#111113]/95">
+            {/* Floating Live Terminal Overlay */}
+            <div className="absolute bottom-4 left-4 z-20 hidden w-[338px] overflow-hidden rounded-[10px] border border-black/[0.1] bg-[#FCFCF9]/95 shadow-[0_14px_34px_rgba(0,0,0,0.28)] backdrop-blur-sm md:block dark:border-white/[0.1] dark:bg-[#111113]/95">
               <div className="flex h-[28px] items-center justify-between border-b border-black/[0.07] px-2.5 dark:border-white/[0.08]">
                 <div className="flex items-center gap-1.5">
                   <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
@@ -345,16 +390,16 @@ export default function HeroStudioWindow() {
               </div>
 
               <div className="flex flex-col gap-1.5 p-3 font-mono text-[11px] leading-[1.45]">
-                <div className="flex gap-1.5 text-[#111] dark:text-[#EFEFE4]">
-                  <span className="text-[#4CC38A]">❯</span>
+                <div className="flex items-start gap-1.5 text-[#111] dark:text-[#EFEFE4]">
+                  <TerminalPromptArrow />
                   <span>{step.prompt}</span>
                 </div>
                 {step.logs.map((line) => (
                   <div
                     key={line}
-                    className="flex gap-1.5 text-[#666] dark:text-[#8E8E93]"
+                    className="flex items-start gap-1.5 text-[#666] dark:text-[#8E8E93]"
                   >
-                    <span className="shrink-0 text-[#4C8EEF]">●</span>
+                    <TerminalStatusDot />
                     <span className="truncate">{line}</span>
                   </div>
                 ))}
@@ -378,12 +423,7 @@ export default function HeroStudioWindow() {
                       }`}
                     />
                   ))}
-                  <div
-                    aria-label="Agent collaborator"
-                    className="-ml-1.5 flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[#4C8EEF] text-[10px] font-semibold text-white ring-2 ring-[#F5F5F2] dark:ring-[#17171A]"
-                  >
-                    A
-                  </div>
+                  <AgentAvatarBadge />
                 </div>
                 <span className="font-mono text-[11px] text-[#666] dark:text-[#8E8E93]">
                   71%
@@ -392,80 +432,123 @@ export default function HeroStudioWindow() {
 
               <div className="mt-2 flex h-[24px] items-center justify-center gap-1.5 rounded-[5px] bg-white font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#232328] dark:text-[#EFEFE4]">
                 <span>Copy link</span>
-                <span className="text-[#888] dark:text-[#8E8E93]">⌘ L</span>
+                <span className="font-mono text-[10px] text-[#888] dark:text-[#8E8E93]">
+                  Cmd+L
+                </span>
               </div>
             </div>
 
             {/* Layout coords */}
             <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
               <div className="mb-2 flex items-center justify-between font-medium">
-                <span>Layout</span>
-                <span className="truncate font-mono text-[10px] text-[#4C8EEF]">
-                  {step.selection.name}
+                <span className="inline-flex items-center gap-1">
+                  <span>Layout</span>
+                  <DownCaretIcon />
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[#4C8EEF]">
+                  <span>{step.selection.name}</span>
+                  <InspectorExpandIcon />
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  { prefix: "X", val: step.selection.x },
-                  { prefix: "Y", val: step.selection.y },
-                  { prefix: "∠", val: "0°" },
-                ].map((cell) => (
-                  <div
-                    key={cell.prefix}
-                    className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]"
-                  >
-                    <span className="text-[#888]">{cell.prefix}</span>
-                    <span>{cell.val}</span>
-                  </div>
-                ))}
+                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="text-[#888]">X</span>
+                  <span>{step.selection.x}</span>
+                </div>
+                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="text-[#888]">Y</span>
+                  <span>{step.selection.y}</span>
+                </div>
+                <div className="flex h-[24px] items-center gap-1 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="text-[#888]">
+                    <InspectorAngleIcon />
+                  </span>
+                  <span>0 deg</span>
+                </div>
               </div>
 
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                {[
-                  { prefix: "W", val: step.selection.w },
-                  { prefix: "H", val: step.selection.h },
-                ].map((cell) => (
-                  <div
-                    key={cell.prefix}
-                    className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]"
-                  >
-                    <span className="text-[#888]">{cell.prefix}</span>
-                    <span>{cell.val}</span>
-                  </div>
-                ))}
+                <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-[#888]">W</span>
+                    <span>{step.selection.w}</span>
+                  </span>
+                  <span className="text-[#888]">
+                    <DownCaretIcon />
+                  </span>
+                </div>
+                <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-[#888]">H</span>
+                    <span>{step.selection.h}</span>
+                  </span>
+                  <span className="text-[#888]">
+                    <DownCaretIcon />
+                  </span>
+                </div>
               </div>
 
               <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#666] dark:text-[#98989F]">
-                <span>✓ Clip content</span>
-                <span className="font-mono text-[10px]">⌥ C</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-[4px] bg-white text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#27272C] dark:text-[#EFEFE4]">
+                    <CheckGlyph size={9} />
+                  </span>
+                  <span>Clip content</span>
+                </span>
+                <span className="font-mono text-[10px]">Opt+C</span>
               </div>
             </div>
 
             {/* Radius */}
             <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 font-medium">Radius</div>
+              <div className="mb-2 flex items-center justify-between font-medium">
+                <span>Radius</span>
+                <div className="grid grid-cols-2 gap-[2px] opacity-70">
+                  <span className="h-[4px] w-[4px] rounded-tl-[2px] border-t border-l border-current" />
+                  <span className="h-[4px] w-[4px] rounded-tr-[2px] border-t border-r border-current" />
+                  <span className="h-[4px] w-[4px] rounded-bl-[2px] border-b border-l border-current" />
+                  <span className="h-[4px] w-[4px] rounded-br-[2px] border-r border-b border-current" />
+                </div>
+              </div>
               <div className="flex items-center gap-2">
-                <div className="relative h-2 flex-1 rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
-                  <div className="h-2 w-0 rounded-full bg-[#4C8EEF]" />
+                <div className="relative h-2.5 flex-1 rounded-[5px] bg-black/[0.08] dark:bg-white/[0.1]">
+                  <div className="absolute top-1/2 left-0 h-3 w-3 -translate-y-1/2 rounded-full bg-[#EFEFE4] shadow" />
                 </div>
                 <div className="flex h-[22px] w-14 items-center justify-between rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
                   <span>0</span>
-                  <span className="text-[9px] text-[#888]">⌄</span>
+                  <span className="text-[#888]">
+                    <DownCaretIcon />
+                  </span>
                 </div>
               </div>
             </div>
 
             {/* Blending */}
             <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
-              <div className="mb-2 font-medium">Blending</div>
+              <div className="mb-2 flex items-center justify-between font-medium">
+                <span>Blending</span>
+                <span className="text-[#777] dark:text-[#8E8E93]">
+                  <InspectorEyeIcon />
+                </span>
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
-                <div className="flex h-[24px] items-center rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  100%
+                <div className="flex h-[24px] items-center gap-1.5 rounded-[5px] bg-white px-2 font-mono text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="text-[#888]">
+                    <InspectorCheckerIcon />
+                  </span>
+                  <span>100%</span>
                 </div>
                 <div className="flex h-[24px] items-center justify-between rounded-[5px] bg-white px-2 text-[11px] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                  <span>Normal</span>
-                  <span className="text-[9px] text-[#888]">⌄</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-[#888]">
+                      <InspectorDropIcon />
+                    </span>
+                    <span>Normal</span>
+                  </span>
+                  <span className="text-[#888]">
+                    <DownCaretIcon />
+                  </span>
                 </div>
               </div>
             </div>
@@ -474,7 +557,7 @@ export default function HeroStudioWindow() {
             <div className="border-b border-black/[0.06] px-3 py-2.5 dark:border-white/[0.06]">
               <div className="mb-2 flex items-center justify-between font-medium">
                 <span>Fill</span>
-                <span>+</span>
+                <PlusGlyph size={9} />
               </div>
               <div className="grid grid-cols-3 rounded-[5px] bg-black/[0.06] p-0.5 text-[10.5px] dark:bg-white/[0.06]">
                 <span className="rounded-[4px] bg-white py-0.5 text-center font-medium shadow-xs dark:bg-[#27272C]">
@@ -483,10 +566,15 @@ export default function HeroStudioWindow() {
                 <span className="py-0.5 text-center text-[#777]">Gradient</span>
                 <span className="py-0.5 text-center text-[#777]">Image</span>
               </div>
-              <div className="mt-2 flex h-[24px] items-center gap-2 rounded-[5px] bg-white px-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
-                <span className="h-3.5 w-3.5 rounded-[2px] border border-white/20 bg-[#12161F]" />
-                <span className="rounded-[3px] bg-black/[0.06] px-1.5 py-0.5 font-mono text-[10px] dark:bg-white/[0.08]">
-                  bg-surface
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="flex h-[24px] flex-1 items-center gap-2 rounded-[5px] bg-white px-2 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#232328]">
+                  <span className="h-3.5 w-3.5 rounded-[2px] border border-white/20 bg-[#12161F]" />
+                  <span className="rounded-[3px] bg-black/[0.06] px-1.5 py-0.5 font-mono text-[10px] dark:bg-white/[0.08]">
+                    bg-surface
+                  </span>
+                </div>
+                <span className="text-[#777] dark:text-[#8E8E93]">
+                  <MinusGlyph />
                 </span>
               </div>
             </div>

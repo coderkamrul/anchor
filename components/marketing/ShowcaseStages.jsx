@@ -8,6 +8,12 @@ import {
   SHOWCASE_TRACKS,
   VINYL_SUNDAYS_COVER,
 } from "@/components/marketing/showcase-data";
+import {
+  DashboardGridIcon,
+  TabPageIcon,
+  TerminalPromptArrow,
+  TerminalStatusDot,
+} from "@/components/marketing/studio-icons";
 
 /**
  * Shared macOS Desktop App Frame + centered interactive Dock used across
@@ -33,12 +39,14 @@ function AnchorDesktopFrame({
               <span className="h-[11px] w-[11px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
               <span className="h-[11px] w-[11px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
             </div>
-            <span className="ml-2 text-[#666] dark:text-[#8E8E93]">
-              Dashboard
+            <span className="ml-2 inline-flex items-center gap-1.5 text-[#666] dark:text-[#8E8E93]">
+              <DashboardGridIcon className="h-[12px] w-[12px]" />
+              <span>Dashboard</span>
             </span>
             <span className="text-[#999] dark:text-[#5C6069]">/</span>
-            <span className="rounded-[4px] bg-white px-2 py-0.5 font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#25252A] dark:text-[#EFEFE4]">
-              {tabName}
+            <span className="inline-flex items-center gap-1 rounded-[4px] bg-white px-2 py-0.5 font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#25252A] dark:text-[#EFEFE4]">
+              <TabPageIcon className="h-[14px] w-[14px] text-[#4C8EEF]" />
+              <span>{tabName}</span>
             </span>
           </div>
 
@@ -160,16 +168,16 @@ function FloatingTerminalWindow({ cwd, prompt, entries }) {
         </span>
       </div>
       <div className="flex flex-col gap-1.5 p-3 font-mono text-[11px] leading-[1.5]">
-        <div className="flex gap-1.5 text-[#111] dark:text-[#EFEFE4]">
-          <span className="text-[#4CC38A]">❯</span>
+        <div className="flex items-start gap-1.5 text-[#111] dark:text-[#EFEFE4]">
+          <TerminalPromptArrow />
           <span>{prompt}</span>
         </div>
         {entries.map((entry) => (
           <div
             key={entry}
-            className="flex gap-1.5 text-[#666] dark:text-[#8E8E93]"
+            className="flex items-start gap-1.5 text-[#666] dark:text-[#8E8E93]"
           >
-            <span className="shrink-0 text-[#4C8EEF]">●</span>
+            <TerminalStatusDot />
             <span className="truncate">{entry}</span>
           </div>
         ))}
