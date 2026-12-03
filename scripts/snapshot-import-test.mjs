@@ -404,6 +404,42 @@ test("button text centering & computed styles fidelity (native button, paper tag
   assert.equal(mText.text.fontWeight, 500);
   assert.equal(mText.x, 0);
   assert.equal(mText.y, 0);
+
+  // 3. Nested measured Flex & Grid containers retain Flex/Grid layout instead of flattening to Freeform
+  const nestedHtml = `
+    <div style="display:flex; align-items:center; gap:8px; width:219px; height:36px;">
+      <div style="display:flex; align-items:center; padding:2px; width:auto; height:36px;">
+        <button style="height:28px; padding:0 12px; width:auto;">All</button>
+        <button style="height:28px; padding:0 12px; width:auto;">Team</button>
+      </div>
+      <span style="padding:0 4px;">5 files</span>
+    </div>
+  `;
+  const nestedRoots = parseHtmlFragment(nestedHtml);
+  const nRoot = nestedRoots[0];
+  const nGroup = nRoot.children[0];
+  const nBtn1 = nGroup.children[0];
+  const nBtn2 = nGroup.children[1];
+  const nSpan = nRoot.children[1];
+  const nestedMeas = new Map([
+    [nRoot, { x: 0, y: 0, w: 219, h: 36, computedDisplay: "flex" }],
+    [nGroup, { x: 0, y: 0, w: 120, h: 36, computedDisplay: "flex" }],
+    [nBtn1, { x: 2, y: 4, w: 40, h: 28, computedDisplay: "block" }],
+    [nBtn2, { x: 42, y: 4, w: 50, h: 28, computedDisplay: "block" }],
+    [nSpan, { x: 128, y: 10, w: 41, h: 16, computedDisplay: "block" }],
+  ]);
+  const nestedRes = convertPlainTree(nestedRoots, { measurements: nestedMeas, exactLayout: true });
+  for (const n of nestedRes.all) formatNodeForCanvasTool(n);
+  const resRoot = nestedRes.roots[0];
+  const resGroup = nestedRes.byId.get(resRoot.childIds[0]);
+  const resSpan = nestedRes.byId.get(resRoot.childIds[1]);
+  assert.equal(resRoot.layout.mode, "flex");
+  assert.equal(resRoot.layout.gap, 8);
+  assert.equal(resRoot.layout.alignCross, "center");
+  assert.equal(resGroup.layout.mode, "flex");
+  assert.equal(resGroup.position.absolute, false);
+  assert.equal(resSpan.layout.mode, "flex");
+  assert.equal(resSpan.position.absolute, false);
 });
 
 for (const run of checks) await run();
