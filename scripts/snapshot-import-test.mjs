@@ -10,7 +10,7 @@ import {
   parseStyleAttribute, parseColor, parseGradient, parseBorders,
   collapseWhitespace, isBigPaste,
   parseHtmlFragment, flattenElements, parseStyleAttribute as parseStyle,
-  convertHtml, resolveImportedImages,
+  convertHtml, convertPlainTree, resolveImportedImages,
   formatNodeForCanvasTool, mapObjectFit,
 } from "../lib/snapshot-import.js";
 
@@ -312,6 +312,98 @@ test("new fidelity fixes: image fit, italic, flex tables, exactLayout", () => {
   const imgNode = res.all.find((n) => n.type === "image");
   assert.ok(imgNode);
   assert.equal(imgNode.image.fit, "contain");
+});
+
+test("button text centering & computed styles fidelity (native button, paper tag, align-content, line-height, computed meas)", () => {
+  // 1. Tailwind segmented buttons without explicit flex/items-center/justify-center
+  const btnHtml = `
+    <div class="inline-flex h-9 items-center rounded-lg border p-0.5">
+      <button type="button" class="h-7 rounded-[6px] px-3 text-xs font-medium bg-white">All</button>
+      <button type="button" class="h-7 rounded-[6px] px-3 text-xs font-medium">Anyone</button>
+      <button type="button" style="display:inline-block;height:36px;padding:0 16px;text-align:left;">Left Label</button>
+      <div paper-snapshot-original-tag="button" style="display:inline-block;height:28px;padding:0px 12px;text-align:center;">Paper Btn</div>
+      <div style="display:block;height:32px;align-content:center;text-align:center;">Block Centered</div>
+      <a style="display:inline-block;height:28px;line-height:28px;padding:0 10px;text-align:center;">Line Height Pill</a>
+    </div>
+  `;
+  const res = convertHtml(btnHtml);
+  for (const n of res.all) formatNodeForCanvasTool(n);
+
+  const byText = (txt) => {
+    const tn = res.all.find((n) => n.type === "text" && n.text?.content === txt);
+    assert.ok(tn, `missing text node "${txt}"`);
+    return res.byId.get(tn.parentId);
+  };
+
+  const allBtn = byText("All");
+  assert.equal(allBtn.layout.mode, "flex");
+  assert.equal(allBtn.layout.alignMain, "center");
+  assert.equal(allBtn.layout.alignCross, "center");
+  assert.equal(allBtn.layout.padding.l, 12);
+  assert.equal(allBtn.layout.padding.r, 12);
+
+  const anyoneBtn = byText("Anyone");
+  assert.equal(anyoneBtn.layout.mode, "flex");
+  assert.equal(anyoneBtn.layout.alignMain, "center");
+  assert.equal(anyoneBtn.layout.alignCross, "center");
+
+  const leftBtn = byText("Left Label");
+  assert.equal(leftBtn.layout.mode, "flex");
+  assert.equal(leftBtn.layout.alignMain, "start");
+  assert.equal(leftBtn.layout.alignCross, "center");
+
+  const paperBtn = byText("Paper Btn");
+  assert.equal(paperBtn.layout.mode, "flex");
+  assert.equal(paperBtn.layout.alignMain, "center");
+  assert.equal(paperBtn.layout.alignCross, "center");
+
+  const blockCentered = byText("Block Centered");
+  assert.equal(blockCentered.layout.mode, "flex");
+  assert.equal(blockCentered.layout.alignMain, "center");
+  assert.equal(blockCentered.layout.alignCross, "center");
+
+  const lhPill = byText("Line Height Pill");
+  assert.equal(lhPill.layout.mode, "flex");
+  assert.equal(lhPill.layout.alignMain, "center");
+  assert.equal(lhPill.layout.alignCross, "center");
+
+  // 2. Browser measurement computed styles fallback (computedPadding, computedTextAlign, computedColor, computedFontSize)
+  const plainRoots = parseHtmlFragment(`<button>Team</button>`);
+  const btnEl = plainRoots[0];
+  const measurements = new Map();
+  measurements.set(btnEl, {
+    x: 0,
+    y: 0,
+    w: 58,
+    h: 28,
+    computedDisplay: "inline-block",
+    computedPadding: "0px 12px",
+    computedTextAlign: "center",
+    computedFontSize: "12px",
+    computedFontWeight: "500",
+    computedLineHeight: "16px",
+    computedColor: "rgb(23, 23, 23)",
+    computedBackgroundColor: "rgb(255, 255, 255)",
+    computedBorderTopLeftRadius: "6px",
+    computedBorderTopRightRadius: "6px",
+    computedBorderBottomRightRadius: "6px",
+    computedBorderBottomLeftRadius: "6px",
+  });
+  const measuredRes = convertPlainTree(plainRoots, { measurements, exactLayout: true });
+  for (const n of measuredRes.all) formatNodeForCanvasTool(n);
+  const mRoot = measuredRes.roots[0];
+  const mText = measuredRes.all.find((n) => n.type === "text" && n.text?.content === "Team");
+  assert.ok(mText);
+  assert.equal(mRoot.layout.mode, "flex");
+  assert.equal(mRoot.layout.alignMain, "center");
+  assert.equal(mRoot.layout.alignCross, "center");
+  assert.equal(mRoot.layout.padding.l, 12);
+  assert.equal(mRoot.layout.padding.r, 12);
+  assert.equal(mRoot.h, 28);
+  assert.equal(mText.text.fontSize, 12);
+  assert.equal(mText.text.fontWeight, 500);
+  assert.equal(mText.x, 0);
+  assert.equal(mText.y, 0);
 });
 
 for (const run of checks) await run();
