@@ -1451,17 +1451,17 @@ export default function CanvasNode({
       const cx = c.position?.x ?? 0;
       const cy = c.position?.y ?? 0;
       const cw =
-        c.size?.w?.kind === "fixed" && c.size.w.px
+        c.size?.w?.kind === "fixed" && typeof c.size.w.px === "number"
           ? c.size.w.px
           : c.type === "text" && c.text
             ? Math.max(1, (c.text.content?.length ?? 0) * (c.text.fontSize ?? 14) * 0.55)
-            : (c.size?.w?.px || 100);
+            : (typeof c.size?.w?.px === "number" ? c.size.w.px : 100);
       const ch =
-        c.size?.h?.kind === "fixed" && c.size.h.px
+        c.size?.h?.kind === "fixed" && typeof c.size.h.px === "number"
           ? c.size.h.px
           : c.type === "text" && c.text
             ? (c.text.fontSize ?? 14) * (c.text.lineHeight ?? 1.25)
-            : (c.size?.h?.px || 100);
+            : (typeof c.size?.h?.px === "number" ? c.size.h.px : 100);
       maxR = Math.max(maxR, cx + cw);
       maxB = Math.max(maxB, cy + ch);
     }
@@ -1480,7 +1480,7 @@ export default function CanvasNode({
         box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
-        box.width = (nodeSize.w?.px != null && nodeSize.w.px > 0) ? `${nodeSize.w.px}px` : "100px";
+        box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
         box.minWidth = box.width;
       }
     } else if (node.type === "text" && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto" || !node.size?.w)) {
@@ -1522,7 +1522,7 @@ export default function CanvasNode({
         box.height = isFlex ? "fit-content" : (freeformFitH ? `${freeformFitH}px` : "fit-content");
         delete box.minHeight;
       } else {
-        box.height = (nodeSize.h?.px != null && nodeSize.h.px > 0) ? `${nodeSize.h.px}px` : "100px";
+        box.height = (nodeSize.h?.px != null && nodeSize.h.px >= 0) ? `${nodeSize.h.px}px` : "100px";
         box.minHeight = box.height;
       }
     } else if (node.type === "text" && (nodeSize.h?.kind === "fit" || nodeSize.h?.kind === "auto")) {
@@ -1592,7 +1592,7 @@ export default function CanvasNode({
         box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
-        box.width = (nodeSize.w?.px != null && nodeSize.w.px > 0) ? `${nodeSize.w.px}px` : "100px";
+        box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
         box.minWidth = box.width;
       }
     } else if (node.type === "text" && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto" || !node.size?.w)) {
@@ -1628,7 +1628,7 @@ export default function CanvasNode({
         box.height = isFlex ? "fit-content" : (freeformFitH ? `${freeformFitH}px` : "fit-content");
         delete box.minHeight;
       } else {
-        box.height = (nodeSize.h?.px != null && nodeSize.h.px > 0) ? `${nodeSize.h.px}px` : "100px";
+        box.height = (nodeSize.h?.px != null && nodeSize.h.px >= 0) ? `${nodeSize.h.px}px` : "100px";
         box.minHeight = box.height;
       }
     } else if (node.type === "text" && (nodeSize.h?.kind === "fit" || nodeSize.h?.kind === "auto")) {

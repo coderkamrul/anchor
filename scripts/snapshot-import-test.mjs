@@ -478,5 +478,89 @@ test("button text centering & computed styles fidelity (native button, paper tag
   assert.ok(iframeNode && iframeNode.name === "Embed");
 });
 
+test("Fill section regression: hidden inputs, collapsed wrappers, flex stretch default, measured margins", () => {
+  // Simulates Inspector FillSection with:
+  // - block section container (w: 239)
+  // - flex-col body with align-items: normal (should stretch children -> Fill width)
+  // - hidden <input type="file" style="display:none"> and <input type="hidden">
+  // - Fill Row 1 (flex-row items-center) containing a wrapper whose opacity:0 button gets dropped
+  // - ColorRow (FFFFFF 100%) immediately below
+  const fillHtml = `
+    <div style="width: 271px; padding: 16px; display: block;">
+      <div style="display: block; border-bottom: 1px solid rgb(226, 226, 226); margin-bottom: 16px; padding-bottom: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <span style="font-size: 13px; font-weight: 500;">Fill</span>
+          <button style="width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;">+</button>
+        </div>
+        <div style="display: flex; flex-direction: column; align-items: normal; gap: 8px;">
+          <input type="file" style="display: none;">
+          <input type="hidden" value="x">
+          <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between;">
+            <div style="display: flex; align-items: center; height: 28px; padding: 2px;">
+              <button style="height: 24px; padding: 0 8px;">Solid</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 4px;">
+              <div style="display: flex; align-items: center;">
+                <button style="opacity: 0; width: 20px; height: 20px;">B</button>
+              </div>
+              <button style="width: 20px; height: 20px;">E</button>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; height: 30px; margin-top: 2px;">
+            <span>FFFFFF</span>
+            <span>100%</span>
+          </div>
+        </div>
+      </div>
+      <div style="display: block; border-bottom: 1px solid rgb(226, 226, 226); padding-bottom: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 13px;">Outline</span>
+        </div>
+      </div>
+    </div>
+  `.trim();
+
+  const res = convertHtml(fillHtml);
+  for (const n of res.all) formatNodeForCanvasTool(n);
+
+  // Hidden inputs must be marked hidden and never take 100px of height
+  const hiddenInputs = res.all.filter((n) => n.name === "Input");
+  assert.equal(hiddenInputs.length, 2);
+  assert.ok(hiddenInputs.every((n) => n.hidden === true));
+
+  // The wrapper around the dropped opacity:0 button must be hidden with 0x0 size (not 100x100)
+  const solidText = res.all.find((n) => n.type === "text" && n.text?.content === "Solid");
+  assert.ok(solidText);
+  const colBody = res.all.find((n) => n.flex?.direction === "column");
+  assert.ok(colBody, "flex-col Fill body exists");
+  assert.equal(colBody.flex.alignCross, "stretch");
+  assert.equal(colBody.layout.alignCross, "stretch");
+
+  // Fill Row 1 is the second child of Fill body (first visible child): its size must be Fill x Fit, ~28px
+  const row1 = colBody.childIds.map((id) => res.byId.get(id)).find((n) => !n.hidden);
+  assert.ok(row1 && row1.flex?.direction === "row");
+  assert.equal(row1.wMode, "Fill");
+  assert.equal(row1.hMode, "Fit");
+
+  // No non-hidden empty wrapper with 100x100 inside row1's subtree
+  const checkNoPhantom100 = (node) => {
+    if (!node.hidden && node.type === "frame" && node.childIds.length === 0 && !node.fills?.length && !node.borders?.length) {
+      assert.notEqual(node.h, 100, `Phantom 100px empty frame detected: ${node.id}`);
+    }
+    for (const cid of node.childIds || []) checkNoPhantom100(res.byId.get(cid));
+  };
+  checkNoPhantom100(colBody);
+
+  // FillSection (first block section) and OutlineSection (second block section) must not overlap:
+  // FillSection bottom <= OutlineSection top
+  const root = res.roots[0];
+  const fillSec = res.byId.get(root.childIds[0]);
+  const outlineSec = res.byId.get(root.childIds[1]);
+  assert.ok(fillSec && outlineSec);
+  assert.ok(fillSec.y + fillSec.h <= outlineSec.y + 0.5, `Fill (${fillSec.y}+${fillSec.h}) overlaps Outline (${outlineSec.y})`);
+  // Block section children with margins baked into y must not retain duplicate top margin in freeform
+  assert.equal(outlineSec.margin?.t ?? 0, 0);
+});
+
 for (const run of checks) await run();
 console.log(`${passed} snapshot-import checks passed`);
