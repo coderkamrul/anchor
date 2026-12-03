@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  getPublicOrigin,
   getSessionUser,
   isD1Configured,
   isWhopConfigured,
@@ -12,7 +13,7 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => null);
     const cycle = body?.cycle === "monthly" ? "monthly" : "yearly";
-    const origin = new URL(request.url).origin;
+    const origin = getPublicOrigin(request);
 
     if (!isWhopConfigured()) {
       return NextResponse.json(

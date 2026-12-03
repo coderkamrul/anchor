@@ -5,6 +5,7 @@ import {
   createSession,
   d1First,
   d1Query,
+  getPublicOrigin,
   isD1Configured,
   isGoogleConfigured,
   normalizeEmail,
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request) {
   const url = new URL(request.url);
+  const origin = getPublicOrigin(request);
   const code = url.searchParams.get("code");
   const stateParam = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
@@ -28,7 +30,7 @@ export async function GET(request) {
     const res = NextResponse.redirect(
       new URL(
         `/login?view=${mode === "signup" ? "signup" : "login"}&error=${encodeURIComponent(message)}`,
-        url.origin,
+        origin,
       ),
     );
     res.cookies.delete("ct_oauth_state");
@@ -55,7 +57,7 @@ export async function GET(request) {
         code,
         client_id: process.env.GOOGLE_CLIENT_ID,
         client_secret: process.env.GOOGLE_CLIENT_SECRET,
-        redirect_uri: `${url.origin}/api/auth/google/callback`,
+        redirect_uri: `${origin}/api/auth/google/callback`,
         grant_type: "authorization_code",
       }),
       cache: "no-store",
@@ -101,7 +103,7 @@ export async function GET(request) {
     }
 
     const { rawToken, expiresAt } = await createSession(user.id);
-    const res = NextResponse.redirect(new URL("/dashboard", url.origin));
+    const res = NextResponse.redirect(new URL("/dashboard", origin));
     res.cookies.delete("ct_oauth_state");
     res.cookies.set({
       ...sessionCookieOptions(expiresAt),

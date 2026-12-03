@@ -1,19 +1,24 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { isD1Configured, isGoogleConfigured } from "@/lib/cloudflare-server";
+import {
+  getPublicOrigin,
+  isD1Configured,
+  isGoogleConfigured,
+} from "@/lib/cloudflare-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
   const url = new URL(request.url);
+  const origin = getPublicOrigin(request);
   const mode = url.searchParams.get("mode") === "signup" ? "signup" : "login";
 
   if (!isD1Configured()) {
     return NextResponse.redirect(
       new URL(
         `/login?view=${mode}&error=${encodeURIComponent("Cloud authentication is unavailable right now.")}`,
-        url.origin,
+        origin,
       ),
     );
   }
@@ -22,13 +27,13 @@ export async function GET(request) {
     return NextResponse.redirect(
       new URL(
         `/login?view=${mode}&error=${encodeURIComponent("Google sign-in is not enabled yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local.")}`,
-        url.origin,
+        origin,
       ),
     );
   }
 
   const state = crypto.randomBytes(24).toString("hex");
-  const redirectUri = `${url.origin}/api/auth/google/callback`;
+  const redirectUri = `${origin}/api/auth/google/callback`;
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authUrl.searchParams.set("client_id", process.env.GOOGLE_CLIENT_ID);
