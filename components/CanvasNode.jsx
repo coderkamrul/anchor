@@ -1489,7 +1489,7 @@ export default function CanvasNode({
       const isAbs = !!(node.position?.absolute || node.absolutePosition);
       if (isAbs) {
         box.maxWidth = node.text?.maxWidth ? `${node.text.maxWidth}px` : undefined;
-      } else if (node.parentId) {
+      } else if (node.parentId && (!isNowrap || node.text?.truncation)) {
         const posX = Math.max(0, nodePos.x);
         box.maxWidth = node.text?.maxWidth
           ? `${node.text.maxWidth}px`
@@ -1601,7 +1601,7 @@ export default function CanvasNode({
       const isAbs = !!(node.position?.absolute || node.absolutePosition);
       if (isAbs) {
         box.maxWidth = node.text?.maxWidth ? `${node.text.maxWidth}px` : undefined;
-      } else if (node.parentId) {
+      } else if (node.parentId && (!isNowrap || node.text?.truncation)) {
         const posX = Math.max(0, nodePos.x);
         box.maxWidth = node.text?.maxWidth
           ? `${node.text.maxWidth}px`
