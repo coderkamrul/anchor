@@ -202,27 +202,44 @@ export default function HomePage() {
                       visual artboards with your apps, agents, and repositories
                     </p>
 
-                    {/* Clean Tool Tile Strip echoing desktop workflow dock */}
-                    <div className="flex items-center gap-2 rounded-[14px] border border-[#D7D7D6] dark:border-[#242424] bg-[#FCFCF9] dark:bg-[#0D0D0D] p-2">
+                    {/* Raycast-inspired tactile macOS app tile dock */}
+                    <div className="flex items-center gap-3 py-1">
                       {[
-                        { icon: Frame, label: "Frames" },
-                        { icon: Code2, label: "Tokens" },
-                        { icon: Terminal, label: "CLI Sync" },
-                        { icon: Database, label: "Live Data" },
-                      ].map((tool, i) => {
-                        const Icon = tool.icon;
+                        { icon: Frame, label: "Frames", fade: "opacity-55 scale-95" },
+                        { icon: Code2, label: "Tokens", fade: "opacity-85" },
+                        { icon: null, label: "Anchor Studio", fade: "scale-105" },
+                        { icon: Terminal, label: "CLI Sync", fade: "opacity-85" },
+                        { icon: Database, label: "Live Data", fade: "opacity-55 scale-95" },
+                      ].map((tile) => {
+                        const Icon = tile.icon;
+                        const isCenter = !Icon;
                         return (
-                          <span
-                            key={tool.label}
-                            title={tool.label}
-                            className={`flex h-11 w-11 items-center justify-center rounded-[10px] border transition-colors ${
-                              i === 1
-                                ? "border-[#4C8EEF] bg-[#4C8EEF]/15 text-[#2D6FCD] dark:text-[#81ADEC]"
-                                : "border-[#D7D7D6] dark:border-[#222222] bg-[#F5F5F2] dark:bg-[#171717] text-[#010101] dark:text-[#EFEFE4]"
+                          <motion.span
+                            key={tile.label}
+                            title={tile.label}
+                            whileHover={{ y: -3 }}
+                            transition={{ duration: 0.16, ease: EASE }}
+                            className={`flex h-12 w-12 items-center justify-center rounded-[13px] border transition-colors ${tile.fade} ${
+                              isCenter
+                                ? "border-[#4C8EEF]/60 bg-[#141923] shadow-[0_12px_28px_rgba(76,142,239,0.22),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                                : "border-[#D7D7D6] dark:border-[#242424] bg-[#FCFCF9] dark:bg-[#131316] text-[#010101] dark:text-[#EFEFE4] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
                             }`}
                           >
-                            <Icon className="h-5 w-5 stroke-[1.5]" />
-                          </span>
+                            {isCenter ? (
+                              <>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src="/brand-logo-dark.png"
+                                  alt="Anchor"
+                                  width={24}
+                                  height={24}
+                                  className="rounded-[5px] object-cover"
+                                />
+                              </>
+                            ) : (
+                              <Icon className="h-5 w-5 stroke-[1.5]" />
+                            )}
+                          </motion.span>
                         );
                       })}
                     </div>
