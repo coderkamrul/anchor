@@ -10,15 +10,7 @@ import {
   Database,
   FileCode2,
   Frame,
-  Hand,
-  Layers,
-  MessageSquare,
-  MousePointer,
-  Play,
-  Plus,
-  Square,
   Terminal,
-  Type,
 } from "lucide-react";
 import {
   CapabilityMarquee,
@@ -27,47 +19,9 @@ import {
   MarketingHeader,
   VertexHandles,
 } from "@/components/marketing/MarketingChrome";
+import HeroStudioWindow from "@/components/marketing/HeroStudioWindow";
 
 const EASE = [0.22, 1, 0.36, 1];
-
-const DOC_TABS = [
-  {
-    id: "studio",
-    name: "Studio Player",
-    layers: [
-      { id: "hero", label: "Playlist / Desktop", kind: "frame", w: 1075, h: 649, x: 500, y: 471 },
-      { id: "cover", label: "Vinyl Artwork", kind: "rect", w: 320, h: 320, x: 540, y: 520 },
-      { id: "title", label: "Vinyl Sundays", kind: "text", w: 460, h: 52, x: 896, y: 556 },
-      { id: "tracks", label: "Tracklist Stack", kind: "frame", w: 680, h: 240, x: 540, y: 868 },
-    ],
-  },
-  {
-    id: "system",
-    name: "Design System",
-    layers: [
-      { id: "hero", label: "Token Sheet / Web", kind: "frame", w: 1200, h: 720, x: 360, y: 310 },
-      { id: "cover", label: "Neutral Swatches", kind: "rect", w: 420, h: 160, x: 400, y: 380 },
-      { id: "title", label: "Type Scale 56px", kind: "text", w: 540, h: 64, x: 400, y: 580 },
-      { id: "tracks", label: "Component Grid", kind: "frame", w: 640, h: 260, x: 400, y: 690 },
-    ],
-  },
-  {
-    id: "mobile",
-    name: "Mobile V2",
-    layers: [
-      { id: "hero", label: "Player / Mobile 390", kind: "frame", w: 390, h: 844, x: 640, y: 180 },
-      { id: "cover", label: "Compact Cover", kind: "rect", w: 326, h: 240, x: 672, y: 244 },
-      { id: "title", label: "Session Header", kind: "text", w: 290, h: 42, x: 672, y: 510 },
-      { id: "tracks", label: "Queue Drawer", kind: "frame", w: 326, h: 210, x: 672, y: 580 },
-    ],
-  },
-];
-
-const ACCENTS = [
-  { id: "blue", label: "Cobalt", value: "#4C8EEF" },
-  { id: "cream", label: "Cream", value: "#EFEFE4" },
-  { id: "emerald", label: "Emerald", value: "#10B981" },
-];
 
 const DATA_FEEDS = [
   {
@@ -95,18 +49,13 @@ const DATA_FEEDS = [
 ];
 
 export default function HomePage() {
-  const [activeTabId, setActiveTabId] = useState("studio");
-  const [selectedLayerId, setSelectedLayerId] = useState("hero");
   const [artboardRadius, setArtboardRadius] = useState(8);
-  const [artboardAccent, setArtboardAccent] = useState("#4C8EEF");
-  const [fillTab, setFillTab] = useState("Solid");
+  const [artboardAccent] = useState("#4C8EEF");
   const [codeMode, setCodeMode] = useState("split");
   const [dataFeedId, setDataFeedId] = useState("catalog");
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const activeTab = DOC_TABS.find((t) => t.id === activeTabId) || DOC_TABS[0];
-  const selectedLayer =
-    activeTab.layers.find((l) => l.id === selectedLayerId) || activeTab.layers[0];
+  const selectedLayer = { label: "Playlist / Desktop", w: 1075, h: 649 };
   const activeFeed = DATA_FEEDS.find((f) => f.id === dataFeedId) || DATA_FEEDS[0];
 
   const liveReactCode = `export function FeatureFrame() {
@@ -255,505 +204,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* HERO APPLICATION WINDOW (Real designed artboard + inspector + floating MCP overlay) */}
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.08, ease: EASE }}
-              className="mx-auto w-full max-w-[1322px] px-3 sm:px-7 min-[1360px]:px-0 pb-16 lg:pb-24"
-            >
-              <div className="flex w-full flex-col overflow-hidden rounded-[12px] border border-[#D7D7D6] dark:border-[#242424] bg-[#EAEAE7] dark:bg-[#141414] shadow-[0_32px_64px_rgba(0,0,0,0.3)]">
-                {/* Window Chrome */}
-                <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[#D7D7D6] dark:border-[#242424] bg-[#F5F5F2] dark:bg-[#1B1B1B] px-3 overflow-x-auto scrollbar-none">
-                  <div className="flex shrink-0 items-center gap-2 pr-3">
-                    <span className="h-3 w-3 rounded-full bg-[#D7D7D6] dark:bg-[#3A3A3A]" />
-                    <span className="h-3 w-3 rounded-full bg-[#D7D7D6] dark:bg-[#3A3A3A]" />
-                    <span className="h-3 w-3 rounded-full bg-[#D7D7D6] dark:bg-[#3A3A3A]" />
-                  </div>
-
-                  <span className="mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-[5px] px-2 py-1 text-[12px] font-medium text-[#010101]/80 dark:text-[#EFEFE4]/80">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/brand-logo-dark.png"
-                      alt=""
-                      width={14}
-                      height={14}
-                      className="hidden dark:block rounded-[3px] object-cover"
-                    />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/brand-logo-light.png"
-                      alt=""
-                      width={14}
-                      height={14}
-                      className="block dark:hidden rounded-[3px] object-cover"
-                    />
-                    Dashboard
-                  </span>
-
-                  <span className="text-[#909090]/50">/</span>
-
-                  <div className="flex items-center gap-1" role="tablist" aria-label="Workspace tabs">
-                    {DOC_TABS.map((tab) => {
-                      const active = tab.id === activeTabId;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => {
-                            setActiveTabId(tab.id);
-                            setSelectedLayerId(tab.layers[0].id);
-                          }}
-                          className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                            active
-                              ? "bg-[#FCFCF9] text-[#010101] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#2A2A2A] dark:text-[#EFEFE4]"
-                              : "text-[#5B5B5B] hover:text-[#010101] dark:text-[#909090] dark:hover:text-[#EFEFE4]"
-                          }`}
-                        >
-                          {tab.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="ml-auto hidden sm:flex items-center gap-3 text-[11px] font-mono tabular-nums text-[#5B5B5B] dark:text-[#909090]">
-                    <span>Saved</span>
-                    <span>71%</span>
-                    <Link
-                      href="/canvas"
-                      className="rounded-[4px] bg-[#010101] px-2.5 py-1 font-sans text-[11px] font-medium text-[#FCFCF9] dark:bg-[#EFEFE4] dark:text-[#181818]"
-                    >
-                      Open Editor
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Main Editor Layout */}
-                <div className="grid grid-cols-1 lg:grid-cols-[210px_1fr_258px] min-h-[520px] lg:min-h-[600px]">
-                  {/* Left: Pages + Layers */}
-                  <aside className="hidden lg:flex flex-col border-r border-[#D7D7D6] dark:border-[#242424] bg-[#F5F5F2] dark:bg-[#171717] p-3 text-[12px]">
-                    <div className="mb-3 flex items-center justify-between px-1.5 text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                      <span>Pages</span>
-                      <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </div>
-                    <div className="mb-4 flex flex-col gap-0.5 text-[#5B5B5B] dark:text-[#909090]">
-                      <div className="flex h-6 items-center justify-between rounded-[4px] px-2 text-[#010101] dark:text-[#EFEFE4] bg-black/5 dark:bg-white/5">
-                        <span>Desktop</span>
-                        <Check className="h-3 w-3" />
-                      </div>
-                      <div className="flex h-6 items-center rounded-[4px] px-2">Mobile</div>
-                      <div className="flex h-6 items-center rounded-[4px] px-2">Benchmark</div>
-                    </div>
-
-                    <div className="mb-2 flex items-center justify-between px-1.5 text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                      <span className="flex items-center gap-1.5">
-                        <Layers className="h-3.5 w-3.5 stroke-[1.5]" />
-                        Layers
-                      </span>
-                    </div>
-                    <div className="flex flex-col gap-0.5">
-                      {activeTab.layers.map((layer, index) => {
-                        const isSel = layer.id === selectedLayer.id;
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            onClick={() => setSelectedLayerId(layer.id)}
-                            style={{ paddingLeft: index === 0 ? 8 : 20 }}
-                            className={`flex h-7 items-center gap-2 rounded-[5px] pr-2 text-left transition-colors cursor-pointer ${
-                              isSel
-                                ? "bg-[#4C8EEF]/15 text-[#2D6FCD] dark:text-[#81ADEC]"
-                                : "text-[#010101]/75 hover:bg-black/5 dark:text-[#EFEFE4]/75 dark:hover:bg-white/5"
-                            }`}
-                          >
-                            {layer.kind === "frame" ? (
-                              <Frame className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                            ) : layer.kind === "text" ? (
-                              <Type className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                            ) : (
-                              <Square className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                            )}
-                            <span className="truncate">{layer.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mt-auto border-t border-[#D7D7D6] dark:border-[#242424] pt-2.5 flex items-center justify-between px-1.5 text-[11px] text-[#909090]">
-                      <span>What&apos;s new</span>
-                      <span>v2.4</span>
-                    </div>
-                  </aside>
-
-                  {/* Center: Tool Rail + REAL Designed Canvas Artboard */}
-                  <div className="relative flex overflow-hidden bg-[#E5E5E1] dark:bg-[#0D0D0D]">
-                    {/* Vertical Tool Rail */}
-                    <div className="hidden sm:flex w-10 shrink-0 flex-col items-center gap-2 border-r border-[#D7D7D6] dark:border-[#242424] bg-[#F5F5F2] dark:bg-[#171717] py-3 text-[#5B5B5B] dark:text-[#909090]">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px] bg-[#FCFCF9] text-[#010101] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:bg-[#2A2A2A] dark:text-[#EFEFE4]">
-                        <MousePointer className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px]">
-                        <Hand className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px]">
-                        <Frame className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px]">
-                        <Square className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px]">
-                        <Type className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-[5px]">
-                        <MessageSquare className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </span>
-                    </div>
-
-                    <div className="relative flex flex-1 items-center justify-center p-5 sm:p-8 lg:p-10">
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 paper-grid-10 opacity-45"
-                      />
-
-                      {/* REAL Designed Product Artboard (Rich Media Studio UI, zero grey boxes!) */}
-                      <motion.div
-                        key={activeTabId}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.3, ease: EASE }}
-                        className="relative z-10 w-full max-w-[660px]"
-                      >
-                        <div className="mb-2 flex items-center justify-between text-[11px] font-mono tabular-nums text-[#5B5B5B] dark:text-[#909090]">
-                          <span>{selectedLayer.label}</span>
-                          <span>
-                            {selectedLayer.w} x {selectedLayer.h}
-                          </span>
-                        </div>
-
-                        {/* Designed Artboard inside vector selection */}
-                        <div
-                          onClick={() => setSelectedLayerId(activeTab.layers[0].id)}
-                          style={{ borderRadius: `${artboardRadius}px` }}
-                          className={`relative border bg-[#0E131F] text-[#EFEFE4] shadow-[0_24px_48px_rgba(0,0,0,0.45)] transition-[border-radius,border-color] cursor-pointer overflow-hidden ${
-                            selectedLayer.id === activeTab.layers[0].id
-                              ? "border-[#4C8EEF]"
-                              : "border-[#2B3345]"
-                          }`}
-                        >
-                          {selectedLayer.id === activeTab.layers[0].id && (
-                            <>
-                              <span className="absolute -top-1 -left-1 z-20 h-2 w-2 border border-[#4C8EEF] bg-[#FCFCF9]" />
-                              <span className="absolute -top-1 -right-1 z-20 h-2 w-2 border border-[#4C8EEF] bg-[#FCFCF9]" />
-                              <span className="absolute -bottom-1 -left-1 z-20 h-2 w-2 border border-[#4C8EEF] bg-[#FCFCF9]" />
-                              <span className="absolute -bottom-1 -right-1 z-20 h-2 w-2 border border-[#4C8EEF] bg-[#FCFCF9]" />
-                            </>
-                          )}
-
-                          {/* Simulated designed Web App Header */}
-                          <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 text-[12px]">
-                            <div className="flex items-center gap-2 font-medium">
-                              <span className="h-2.5 w-2.5 rounded-full bg-white" />
-                              <span>Northbound</span>
-                            </div>
-                            <div className="rounded-full bg-white/10 px-3 py-1 text-[11px] text-white/70">
-                              Search tracks...
-                            </div>
-                          </div>
-
-                          {/* Simulated Album / Playlist Hero inside Artboard */}
-                          <div className="flex flex-col sm:flex-row gap-5 p-6 bg-gradient-to-b from-[#172136] to-[#0E131F]">
-                            {/* Vinyl sleeve graphic (pure CSS geometric vinyl record craft) */}
-                            <div
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedLayerId(activeTab.layers[1].id);
-                              }}
-                              style={{ borderRadius: `${Math.max(4, artboardRadius - 2)}px` }}
-                              className={`relative flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden bg-[#1D283A] border transition-colors ${
-                                selectedLayer.id === activeTab.layers[1].id
-                                  ? "border-[#4C8EEF]"
-                                  : "border-white/15"
-                              }`}
-                            >
-                              <div className="h-24 w-24 rounded-full border border-white/15 bg-[#090C12] flex items-center justify-center">
-                                <div className="h-14 w-14 rounded-full border border-white/10 flex items-center justify-center">
-                                  <div
-                                    className="h-5 w-5 rounded-full"
-                                    style={{ backgroundColor: artboardAccent }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-1 flex-col justify-between gap-3">
-                              <div
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedLayerId(activeTab.layers[2].id);
-                                }}
-                                className={`rounded-[4px] border p-1.5 -m-1.5 transition-colors ${
-                                  selectedLayer.id === activeTab.layers[2].id
-                                    ? "border-[#4C8EEF] bg-[#4C8EEF]/10"
-                                    : "border-transparent"
-                                }`}
-                              >
-                                <div className="text-[11px] font-mono text-white/60">
-                                  Agu Segui &middot; 10 tracks &middot; 46 min
-                                </div>
-                                <div className="mt-1 text-[28px] sm:text-[32px] font-light tracking-[-0.02em] leading-none text-white">
-                                  {activeTab.id === "system"
-                                    ? "Semantic Color Scale"
-                                    : activeTab.id === "mobile"
-                                    ? "Late Night Mix"
-                                    : "Vinyl Sundays"}
-                                </div>
-                                <p className="mt-2 text-[12px] text-white/65 leading-[1.4]">
-                                  Warm, nostalgic lo-fi and ambient guitar pressed for
-                                  quiet weekend mornings.
-                                </p>
-                              </div>
-
-                              <div className="flex items-center gap-2.5 pt-1">
-                                <button
-                                  type="button"
-                                  style={{
-                                    backgroundColor: artboardAccent,
-                                    color:
-                                      artboardAccent === "#EFEFE4" ? "#010101" : "#FFFFFF",
-                                  }}
-                                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-medium"
-                                >
-                                  <Play className="h-3 w-3 fill-current" />
-                                  Play session
-                                </button>
-                                <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] text-white/75">
-                                  Follow
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Real Tracklist Table inside Artboard */}
-                          <div
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedLayerId(activeTab.layers[3].id);
-                            }}
-                            className={`border-t border-white/10 px-6 py-4 transition-colors ${
-                              selectedLayer.id === activeTab.layers[3].id
-                                ? "bg-[#4C8EEF]/10"
-                                : "bg-[#0B0F1A]"
-                            }`}
-                          >
-                            <div className="mb-2 grid grid-cols-[24px_1fr_auto] text-[10px] font-mono text-white/40">
-                              <span>#</span>
-                              <span>TITLE</span>
-                              <span>TIME</span>
-                            </div>
-                            {[
-                              { n: "1", title: "Dust on the Needle", artist: "The Worn Grooves", dur: "04:12" },
-                              { n: "2", title: "Midnight Tape", artist: "Static & Brass", dur: "03:48" },
-                              { n: "3", title: "Analog Drift", artist: "North Harbor", dur: "05:04" },
-                            ].map((row) => (
-                              <div
-                                key={row.n}
-                                className="grid grid-cols-[24px_1fr_auto] items-center py-1.5 text-[12px] border-t border-white/5"
-                              >
-                                <span className="font-mono text-[11px] text-white/45">
-                                  {row.n}
-                                </span>
-                                <span className="truncate text-white/90">
-                                  {row.title}{" "}
-                                  <span className="text-white/45">&mdash; {row.artist}</span>
-                                </span>
-                                <span className="font-mono text-[11px] tabular-nums text-white/50">
-                                  {row.dur}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </motion.div>
-
-                      {/* Floating Studio Command Window (echoing editorial workflow card) */}
-                      <div className="hidden md:block absolute bottom-4 left-4 z-20 w-[290px] rounded-[8px] border border-[#2C2C2C] bg-[#121212]/95 text-[#EFEFE4] shadow-[0_18px_40px_rgba(0,0,0,0.45)] overflow-hidden">
-                        <div className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2 text-[11px] font-mono text-[#909090]">
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#333]" />
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#333]" />
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#333]" />
-                          <span className="ml-1.5 text-[#A8A8A8]">
-                            ../studio/northbound-app
-                          </span>
-                        </div>
-                        <div className="p-3.5 font-mono text-[11px] leading-[1.65] text-[#909090]">
-                          <div className="text-[#4C8EEF]">
-                            &bull; anchor.create_artboard(&ldquo;{selectedLayer.label}&rdquo;)
-                          </div>
-                          <div>
-                            &nbsp;&nbsp;size: {selectedLayer.w}&times;{selectedLayer.h} &middot; radius {artboardRadius}px
-                          </div>
-                          <div className="text-[#10B981]">
-                            &bull; anchor.write_html(&ldquo;Vinyl Sundays&rdquo;)
-                          </div>
-                          <div>&nbsp;&nbsp;accent: {artboardAccent} &middot; synced</div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Inspector (Authentic Dense Canvas Controls) */}
-                  <aside className="flex flex-col gap-4 border-t lg:border-t-0 lg:border-l border-[#D7D7D6] dark:border-[#242424] bg-[#F5F5F2] dark:bg-[#171717] p-4 text-[12px]">
-                    <div className="flex items-center justify-between">
-                      <div className="flex -space-x-1.5">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#F5F5F2] dark:border-[#171717] bg-[#4C8EEF] text-[10px] font-medium text-white">
-                          K
-                        </span>
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#F5F5F2] dark:border-[#171717] bg-[#10B981] text-[10px] font-medium text-white">
-                          A
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={copySnippet}
-                        className="rounded-[4px] border border-[#D7D7D6] dark:border-[#2C2C2C] bg-[#FCFCF9] dark:bg-[#222222] px-2.5 py-1 text-[11px] font-medium text-[#010101] dark:text-[#EFEFE4] cursor-pointer"
-                      >
-                        {copiedCode ? "Copied code" : "Copy link"}
-                      </button>
-                    </div>
-
-                    <div className="border-t border-[#D7D7D6] dark:border-[#242424] pt-3">
-                      <div className="mb-2 text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                        Layout
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] tabular-nums">
-                        <div className="flex items-center justify-between rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] px-2 py-1">
-                          <span className="text-[#909090]">X</span>
-                          <span>{selectedLayer.x}</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] px-2 py-1">
-                          <span className="text-[#909090]">Y</span>
-                          <span>{selectedLayer.y}</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] px-2 py-1">
-                          <span className="text-[#909090]">W</span>
-                          <span>{selectedLayer.w}</span>
-                        </div>
-                        <div className="flex items-center justify-between rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] px-2 py-1">
-                          <span className="text-[#909090]">H</span>
-                          <span>{selectedLayer.h}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#D7D7D6] dark:border-[#242424] pt-3">
-                      <div className="mb-2 text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                        Flex
-                      </div>
-                      <div className="grid grid-cols-[1fr_72px] gap-2 items-center">
-                        <div className="flex flex-col gap-1.5">
-                          <div className="grid grid-cols-2 gap-1">
-                            <span className="flex h-6 items-center justify-center rounded-[4px] border border-[#D7D7D6] dark:border-[#2A2A2A] bg-[#FCFCF9] dark:bg-[#222222] text-[11px] font-mono">
-                              &rarr;
-                            </span>
-                            <span className="flex h-6 items-center justify-center rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] text-[11px] font-mono text-[#909090]">
-                              &darr;
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] px-2 py-1 font-mono text-[10px] tabular-nums">
-                            <span className="text-[#909090]">Gap</span>
-                            <span>16</span>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5 rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] p-2">
-                          {Array.from({ length: 9 }).map((_, idx) => (
-                            <span
-                              key={idx}
-                              className={`h-1.5 w-1.5 rounded-full mx-auto ${
-                                idx === 0
-                                  ? "bg-[#4C8EEF]"
-                                  : "bg-[#D7D7D6] dark:bg-[#444444]"
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#D7D7D6] dark:border-[#242424] pt-3">
-                      <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                        <span>Radius</span>
-                        <span className="font-mono tabular-nums">{artboardRadius}px</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[0, 8, 16].map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => setArtboardRadius(r)}
-                            className={`h-7 rounded-[4px] border font-mono text-[11px] tabular-nums transition-colors cursor-pointer ${
-                              artboardRadius === r
-                                ? "border-[#4C8EEF] bg-[#4C8EEF]/10 text-[#2D6FCD] dark:text-[#81ADEC]"
-                                : "border-[#D7D7D6] dark:border-[#262626] text-[#5B5B5B] dark:text-[#909090]"
-                            }`}
-                          >
-                            {r}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#D7D7D6] dark:border-[#242424] pt-3">
-                      <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#5B5B5B] dark:text-[#909090]">
-                        <span>Fill</span>
-                        <div className="flex gap-2 text-[10px]">
-                          {["Solid", "Gradient"].map((mode) => (
-                            <button
-                              key={mode}
-                              type="button"
-                              onClick={() => setFillTab(mode)}
-                              className={`cursor-pointer ${
-                                fillTab === mode
-                                  ? "text-[#010101] dark:text-[#EFEFE4]"
-                                  : "text-[#909090]"
-                              }`}
-                            >
-                              {mode}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {ACCENTS.map((sw) => (
-                          <button
-                            key={sw.id}
-                            type="button"
-                            aria-label={sw.label}
-                            onClick={() => setArtboardAccent(sw.value)}
-                            className={`h-7 flex-1 rounded-[4px] border transition-transform active:scale-[0.97] cursor-pointer ${
-                              artboardAccent === sw.value
-                                ? "border-[#4C8EEF] ring-1 ring-[#4C8EEF]"
-                                : "border-[#D7D7D6] dark:border-[#262626]"
-                            }`}
-                            style={{ backgroundColor: sw.value }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-auto border-t border-[#D7D7D6] dark:border-[#242424] pt-3">
-                      <Link
-                        href="/canvas"
-                        className="flex h-8 w-full items-center justify-center rounded-[4px] border border-[#D7D7D6] dark:border-[#262626] bg-[#FCFCF9] dark:bg-[#1E1E1E] font-medium text-[#010101] dark:text-[#EFEFE4] hover:border-[#909090] transition-colors"
-                      >
-                        Try live canvas &rarr;
-                      </Link>
-                    </div>
-                  </aside>
-                </div>
-              </div>
-            </motion.div>
+            <HeroStudioWindow />
           </section>
 
           {/* ARCHITECTURAL BLUEPRINT GRID */}
@@ -935,8 +386,24 @@ export default function HomePage() {
                               stays synchronized with the component file on the right.
                             </p>
                           </div>
-                          <div className="relative z-10 flex items-center gap-2 text-[11px] font-mono text-[#10B981]">
+                          <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] font-mono text-[#10B981]">
                             <span>&bull; bi-directional sync active</span>
+                            <div className="flex items-center gap-1">
+                              {[0, 8, 16].map((r) => (
+                                <button
+                                  key={r}
+                                  type="button"
+                                  onClick={() => setArtboardRadius(r)}
+                                  className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] cursor-pointer ${
+                                    artboardRadius === r
+                                      ? "border-[#4C8EEF] text-[#2D6FCD] dark:text-[#81ADEC]"
+                                      : "border-[#D7D7D6] dark:border-[#242424] text-[#909090]"
+                                  }`}
+                                >
+                                  r:{r}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         </div>
                       )}
