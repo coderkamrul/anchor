@@ -1,162 +1,107 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
-
-const EASE = [0.22, 1, 0.36, 1];
-
-const SYNC_CODE = `export function VinylHeader({ title }: Props) {
-  return (
-    <section className="flex items-start gap-6 bg-[#192030] p-6">
-      <AlbumCover src="/covers/vinyl-sundays.png" />
-      <div className="flex flex-col gap-2">
-        <span className="text-[11px] text-[#98A4BD]">
-          Agu Seguí · 10 tracks · 46 min
-        </span>
-        <h2 className="text-[32px] font-medium tracking-[-0.02em]">
-          {title}
-        </h2>
-      </div>
-    </section>
-  );
-}`;
-
-const PLAYLIST_ROWS = [
-  { n: 1, song: "Dust on the Needle", artist: "The Worn Grooves", album: "Sunday Spins", time: "4:12", hue: "#2B3A55" },
-  { n: 2, song: "Crackle & Hum", artist: "Analog Hearts", album: "Pressed Memories", time: "3:48", hue: "#3F2E3E" },
-  { n: 3, song: "Breakfast in Mono", artist: "Oliver Felt", album: "Kitchen Window Light", time: "5:01", hue: "#2C3E35" },
-  { n: 4, song: "Turntable Daydream", artist: "Spinning Room", album: "Wax Poetic", time: "4:33", hue: "#42392C" },
-  { n: 5, song: "Linen Sleeves", artist: "The Collectors", album: "Secondhand Gold", time: "3:56", hue: "#2E3846" },
-  { n: 6, song: "Worn Edges", artist: "Margot & The Spindles", album: "Thrift Store Finds", time: "4:22", hue: "#3B3242" },
-];
+import { motion } from "motion/react";
+import {
+  DesktopPlaylistArtboard,
+  MobileScreensArtboard,
+  SHOWCASE_TRACKS,
+  VINYL_SUNDAYS_COVER,
+} from "@/components/marketing/showcase-data";
 
 /**
- * Unified macOS Anchor Desktop showcase frame with centered 5-icon dock
- * that toggles the overlaid Terminal & Code editor windows cleanly.
+ * Shared macOS Desktop App Frame + centered interactive Dock used across
+ * the three lower feature showcase sections on the marketing homepage.
  */
 function AnchorDesktopFrame({
   tabName,
-  showTerminal,
-  showCode,
-  onToggleTerminal,
-  onToggleCode,
-  terminalTitle,
-  terminalLines,
   children,
+  terminalOpen,
+  onToggleTerminal,
+  codeOpen,
+  onToggleCode,
+  codeLabel = "components/VinylHeader.tsx",
 }) {
-  const reduced = useReducedMotion();
-
   return (
-    <div className="relative flex min-h-[520px] flex-col overflow-hidden rounded-[12px] border border-[#D7D7D6] dark:border-[#242424] bg-[#ECECE9] dark:bg-[#191919] shadow-[0_0_0_1px_rgba(128,128,128,0.08),0_28px_56px_rgba(0,0,0,0.35)]">
-      {/* Shared 36px macOS Window Top Chrome */}
-      <div className="flex h-[36px] shrink-0 items-center gap-2 border-b border-[#00000014] dark:border-[#FFFFFF14] bg-[#ECECE9] dark:bg-[#191919] px-3 text-[12px]">
-        <div className="flex gap-2 pr-2">
-          <span className="h-3 w-3 rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
-          <span className="h-3 w-3 rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
-          <span className="h-3 w-3 rounded-full bg-[#D0D0CE] dark:bg-[#333333]" />
+    <div className="relative mx-auto w-full max-w-[1040px]">
+      <div className="relative flex flex-col overflow-hidden rounded-[12px] border border-[#010101]/12 bg-[#F5F5F2] shadow-[0_28px_60px_rgba(0,0,0,0.14),0_4px_12px_rgba(0,0,0,0.06)] dark:border-white/[0.12] dark:bg-[#17171A] dark:shadow-[0_36px_80px_rgba(0,0,0,0.72)]">
+        {/* macOS Top Window Bar */}
+        <div className="flex h-[34px] shrink-0 items-center justify-between border-b border-black/[0.08] px-3 text-[11px] dark:border-white/[0.08]">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-[7px]">
+              <span className="h-[11px] w-[11px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+              <span className="h-[11px] w-[11px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+              <span className="h-[11px] w-[11px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+            </div>
+            <span className="ml-2 text-[#666] dark:text-[#8E8E93]">
+              Dashboard
+            </span>
+            <span className="text-[#999] dark:text-[#5C6069]">/</span>
+            <span className="rounded-[4px] bg-white px-2 py-0.5 font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-[#25252A] dark:text-[#EFEFE4]">
+              {tabName}
+            </span>
+          </div>
+
+          <div className="hidden items-center gap-2 font-mono text-[10px] text-[#777] sm:flex dark:text-[#8E8E93]">
+            <span>{codeOpen ? codeLabel : "northbound.anchor"}</span>
+          </div>
         </div>
-        <span className="text-[#666666] dark:text-[#8E8E93]">Dashboard</span>
-        <span className="text-[#999999]/50">/</span>
-        <span className="rounded-[5px] bg-[#FFFFFF] dark:bg-[#2A2A2A] px-2.5 py-0.5 font-medium text-[#111111] dark:text-[#FFFFFF] shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
-          {tabName}
-        </span>
-      </div>
 
-      {/* Main Editor Stage */}
-      <div className="relative flex flex-1 items-start justify-center overflow-hidden bg-[#DDDCD6] dark:bg-[#121215] px-4 pt-6 pb-20 sm:px-8">
-        {children}
+        {/* Canvas Workspace + Centered Bottom Dock */}
+        <div className="relative h-[470px] w-full overflow-hidden bg-[#E7E7E2] sm:h-[510px] dark:bg-[#0C0C0E]">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-45 dark:opacity-25"
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(128,128,128,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(128,128,128,0.14) 1px, transparent 1px)",
+              backgroundSize: "24px 24px",
+            }}
+          />
 
-        {/* Floating Anchor Terminal Overlay */}
-        {showTerminal && (
-          <motion.div
-            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: EASE }}
-            className="hidden md:flex flex-col absolute left-6 bottom-20 z-20 w-[330px] rounded-[12px] border border-[#00000022] dark:border-[#FFFFFF1A] bg-[#FCFCF9]/95 dark:bg-[#111111]/95 shadow-[0_16px_38px_rgba(0,0,0,0.45)] overflow-hidden"
-          >
-            <div className="flex h-[30px] shrink-0 items-center gap-2 border-b border-[#00000012] dark:border-[#FFFFFF12] px-3">
-              <div className="flex gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-                <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-                <span className="h-2.5 w-2.5 rounded-full bg-[#C1C1C0] dark:bg-[#444444]" />
-              </div>
-              <span className="truncate font-mono text-[11px] text-[#111111] dark:text-[#EFEFE4]">
-                {terminalTitle}
-              </span>
+          <div className="relative z-10 h-full w-full p-4 pb-16 sm:p-6 sm:pb-20">
+            {children}
+          </div>
+
+          {/* Centered macOS Dock */}
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-[12px] border border-black/[0.1] bg-white/90 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.22)] backdrop-blur-md dark:border-white/[0.12] dark:bg-[#19191D]/90">
+            {onToggleTerminal && (
+              <button
+                type="button"
+                aria-label="Toggle Terminal"
+                onClick={onToggleTerminal}
+                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${
+                  terminalOpen
+                    ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
+                    : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
+                }`}
+              >
+                &gt;_
+              </button>
+            )}
+
+            <div className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#14171F] ring-1 ring-white/10">
+              <img
+                src="/brand-logo-dark.png"
+                alt="Anchor"
+                className="h-5 w-5 object-contain"
+              />
             </div>
-            <div className="p-3.5 font-mono text-[11px] leading-[1.6] text-[#5B5B5B] dark:text-[#9E9EA6] space-y-2">
-              {terminalLines.map((line, i) => (
-                <div key={i} className={line.prompt ? "text-[#111111] dark:text-[#EFEFE4]" : ""}>
-                  {line.prompt && <span className="text-[#10B981] mr-1.5">&rsaquo;</span>}
-                  {!line.prompt && line.dot && <span className="text-[#4C8EEF] mr-1.5">&bull;</span>}
-                  <span>{line.text}</span>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        )}
 
-        {/* Floating IDE Code Editor Overlay */}
-        {showCode && (
-          <motion.div
-            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, ease: EASE }}
-            className="hidden lg:flex flex-col absolute right-6 top-10 bottom-20 z-20 w-[400px] rounded-[12px] border border-[#00000022] dark:border-[#FFFFFF1A] bg-[#0B0C0F]/95 text-[#EDEDED] shadow-[0_20px_44px_rgba(0,0,0,0.5)] overflow-hidden"
-          >
-            <div className="flex h-[30px] shrink-0 items-center justify-between border-b border-white/10 px-3 font-mono text-[11px] text-[#909090]">
-              <span>components/VinylHeader.tsx</span>
-              <span>TSX</span>
-            </div>
-            <pre className="p-4 overflow-hidden font-mono text-[11px] leading-[1.6] text-[#E4E7EF]">
-              <code>{SYNC_CODE}</code>
-            </pre>
-          </motion.div>
-        )}
-
-        {/* Centered 5-Icon macOS App Dock */}
-        <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-[16px] border border-black/10 dark:border-white/10 bg-[#F5F5F2]/90 dark:bg-[#1E1E20]/90 px-2.5 py-2 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
-          <button
-            type="button"
-            onClick={onToggleTerminal}
-            title="Toggle Terminal"
-            className={`flex h-9 w-9 items-center justify-center rounded-[10px] border transition-transform hover:-translate-y-0.5 cursor-pointer ${
-              showTerminal
-                ? "border-[#4C8EEF] bg-[#161922] text-[#EFEFE4]"
-                : "border-black/10 dark:border-white/10 bg-[#FFFFFF] dark:bg-[#2A2A2D] text-[#666666] dark:text-[#A8A8A8]"
-            }`}
-          >
-            <span className="font-mono text-[11px] font-semibold">&gt;_</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {}}
-            title="Anchor Studio"
-            className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-black/10 dark:border-white/15 bg-[#111318] transition-transform hover:-translate-y-0.5 cursor-pointer"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/brand-logo-dark.png"
-              alt="Anchor"
-              width={20}
-              height={20}
-              className="rounded-[4px] object-cover"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleCode}
-            title="Toggle IDE Editor"
-            className={`flex h-9 w-9 items-center justify-center rounded-[10px] border transition-transform hover:-translate-y-0.5 cursor-pointer ${
-              showCode
-                ? "border-[#4C8EEF] bg-[#161922] text-[#81ADEC]"
-                : "border-black/10 dark:border-white/10 bg-[#FFFFFF] dark:bg-[#2A2A2D] text-[#666666] dark:text-[#A8A8A8]"
-            }`}
-          >
-            <span className="font-mono text-[11px] font-medium">&lt;/&gt;</span>
-          </button>
+            {onToggleCode && (
+              <button
+                type="button"
+                aria-label="Toggle Code Editor"
+                onClick={onToggleCode}
+                className={`flex h-9 w-9 items-center justify-center rounded-[8px] font-mono text-[12px] transition-colors ${
+                  codeOpen
+                    ? "bg-[#111] text-[#EFEFE4] dark:bg-[#2B2B32]"
+                    : "text-[#666] hover:bg-black/5 dark:text-[#8E8E93] dark:hover:bg-white/10"
+                }`}
+              >
+                &lt;/&gt;
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -164,199 +109,323 @@ function AnchorDesktopFrame({
 }
 
 /**
- * Showcase 1: Continuous loop between Anchor canvas and IDE code.
+ * Floating IDE code window overlay matching clean syntax hierarchy without blur slop.
+ */
+function FloatingCodeWindow({ filename, lines, activeLine = -1 }) {
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-black/[0.12] bg-[#FCFCF9]/95 shadow-[0_16px_40px_rgba(0,0,0,0.32)] backdrop-blur-sm dark:border-white/[0.12] dark:bg-[#101013]/96">
+      <div className="flex h-[28px] items-center justify-between border-b border-black/[0.08] px-3 dark:border-white/[0.08]">
+        <div className="flex items-center gap-1.5">
+          <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+          <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+          <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+          <span className="ml-2 font-mono text-[11px] text-[#333] dark:text-[#C8C8C4]">
+            {filename}
+          </span>
+        </div>
+        <span className="font-mono text-[10px] text-[#777] dark:text-[#787880]">
+          TSX
+        </span>
+      </div>
+      <pre className="overflow-x-auto p-3.5 font-mono text-[11px] leading-[1.6] text-[#1D1D1F] dark:text-[#D4D4D8]">
+        {lines.map((line, i) => (
+          <div
+            key={`${i}-${line}`}
+            className={`px-1.5 ${
+              i === activeLine
+                ? "border-l-2 border-[#4C8EEF] bg-[#4C8EEF]/10 text-[#111] dark:text-white"
+                : ""
+            }`}
+          >
+            {line}
+          </div>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * Floating Terminal window overlay used inside the lower Desktop Showcase stages.
+ */
+function FloatingTerminalWindow({ cwd, prompt, entries }) {
+  return (
+    <div className="overflow-hidden rounded-[10px] border border-black/[0.12] bg-[#FCFCF9]/96 shadow-[0_14px_34px_rgba(0,0,0,0.3)] backdrop-blur-sm dark:border-white/[0.12] dark:bg-[#101013]/96">
+      <div className="flex h-[28px] items-center gap-1.5 border-b border-black/[0.08] px-3 dark:border-white/[0.08]">
+        <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+        <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+        <span className="h-[10px] w-[10px] rounded-full bg-[#C6C6C4] dark:bg-[#3A3A3E]" />
+        <span className="ml-2 truncate font-mono text-[11px] text-[#333] dark:text-[#EFEFE4]">
+          {cwd}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1.5 p-3 font-mono text-[11px] leading-[1.5]">
+        <div className="flex gap-1.5 text-[#111] dark:text-[#EFEFE4]">
+          <span className="text-[#4CC38A]">❯</span>
+          <span>{prompt}</span>
+        </div>
+        {entries.map((entry) => (
+          <div
+            key={entry}
+            className="flex gap-1.5 text-[#666] dark:text-[#8E8E93]"
+          >
+            <span className="shrink-0 text-[#4C8EEF]">●</span>
+            <span className="truncate">{entry}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Section 2: Continuous Loop (real Northbound Playlist Desktop screen + live JSX sync)
  */
 export function ContinuousLoopStage() {
-  const [showTerminal, setShowTerminal] = useState(true);
-  const [showCode, setShowCode] = useState(true);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [codeOpen, setCodeOpen] = useState(true);
+  const [activeTrack, setActiveTrack] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setActiveTrack((t) => (t + 1) % 3);
+    }, 3000);
+    return () => clearInterval(id);
+  }, []);
+
+  const highlighted = SHOWCASE_TRACKS[activeTrack];
 
   return (
     <AnchorDesktopFrame
       tabName="UI V2"
-      showTerminal={showTerminal}
-      showCode={showCode}
-      onToggleTerminal={() => setShowTerminal((v) => !v)}
-      onToggleCode={() => setShowCode((v) => !v)}
-      terminalTitle="../studio/northbound-app"
-      terminalLines={[
-        { prompt: true, text: "sync VinylHeader to codebase" },
-        { dot: true, text: "anchor – get_selection (Playlist / Header)" },
-        { dot: true, text: "anchor – write_code → VinylHeader.tsx" },
-        { dot: true, text: "Design tokens synced cleanly" },
-      ]}
+      terminalOpen={terminalOpen}
+      onToggleTerminal={() => setTerminalOpen((v) => !v)}
+      codeOpen={codeOpen}
+      onToggleCode={() => setCodeOpen((v) => !v)}
+      codeLabel="components/VinylHeader.tsx"
     >
-      <div className="w-full max-w-[920px] rounded-[8px] border border-[#4C8EEF]/70 bg-[#192030] p-6 text-[#E6EAF2] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3 text-[12px]">
-          <span className="font-semibold text-white">Northbound</span>
-          <span className="font-mono text-[11px] text-white/50">1075 &times; 649</span>
+      <div className="relative flex h-full w-full items-center justify-center">
+        {/* Main Real App Artboard on canvas */}
+        <div className="h-full w-full max-w-[820px] overflow-hidden rounded-[6px] ring-1 ring-[#4C8EEF] shadow-[0_22px_48px_rgba(0,0,0,0.38)]">
+          <DesktopPlaylistArtboard
+            visibleTracks={6}
+            playingIndex={activeTrack}
+          />
         </div>
-        <div className="mt-5 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6">
-          <div>
-            <div className="text-[11px] text-white/55">Agu Segu&iacute; &middot; 10 tracks &middot; 46 min</div>
-            <div className="mt-1 text-[28px] font-medium tracking-[-0.02em] text-white">
-              Vinyl Sundays
-            </div>
-            <p className="mt-2 text-[11px] leading-[17px] text-white/60">
-              Warm, nostalgic, lo-fi, analog warmth, lazy weekend mornings.
-            </p>
-          </div>
-          <div className="divide-y divide-white/5">
-            {PLAYLIST_ROWS.slice(0, 4).map((r) => (
-              <div key={r.n} className="flex items-center justify-between py-2 text-[12px]">
-                <span className="text-white/85">{r.song}</span>
-                <span className="font-mono text-[11px] text-white/45">{r.time}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+
+        {/* Floating Code Editor syncing the currently selected row/artboard */}
+        {codeOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="absolute top-3 right-3 z-20 hidden w-[360px] lg:block"
+          >
+            <FloatingCodeWindow
+              filename="components/VinylHeader.tsx"
+              activeLine={5}
+              lines={[
+                "export function VinylHeader({ track }: Props) {",
+                "  return (",
+                '    <section className="flex gap-5 bg-[#171C27]">',
+                '      <AlbumCover src="/showcase/vinyl-sundays.jpg" />',
+                `      <h2>{track?.title ?? "${highlighted.title}"}</h2>`,
+                `      <span>${highlighted.album} · ${highlighted.duration}</span>`,
+                "    </section>",
+                "  );",
+                "}",
+              ]}
+            />
+          </motion.div>
+        )}
+
+        {/* Floating Terminal on bottom left */}
+        {terminalOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="absolute bottom-2 left-3 z-20 hidden w-[355px] md:block"
+          >
+            <FloatingTerminalWindow
+              cwd="../studio/northbound-app"
+              prompt={`sync "${highlighted.title}" to components/VinylHeader.tsx`}
+              entries={[
+                "anchor - get_selection -> Playlist / Vinyl Sundays",
+                `anchor - inspect_node -> ${highlighted.album} (${highlighted.duration})`,
+                "Design tokens & TSX diff applied cleanly.",
+              ]}
+            />
+          </motion.div>
+        )}
       </div>
     </AnchorDesktopFrame>
   );
 }
 
 /**
- * Showcase 2: Connected to real content — sequential row population inside canvas.
+ * Section 3: Connected to Real Content & Live API Data (real photographic album cards & populated catalog)
  */
 export function RealDataStage() {
-  const reduced = useReducedMotion();
-  const [visibleCount, setVisibleCount] = useState(PLAYLIST_ROWS.length);
-  const [showTerminal, setShowTerminal] = useState(true);
-  const [showCode, setShowCode] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [selectedIdx, setSelectedIdx] = useState(0);
 
   useEffect(() => {
-    if (reduced) return undefined;
-    let count = 2;
-    setVisibleCount(count);
     const id = setInterval(() => {
-      count = count >= PLAYLIST_ROWS.length ? 2 : count + 1;
-      setVisibleCount(count);
-    }, 1400);
+      setSelectedIdx((c) => (c + 1) % 6);
+    }, 2600);
     return () => clearInterval(id);
-  }, [reduced]);
+  }, []);
+
+  const currentRow = SHOWCASE_TRACKS[selectedIdx];
 
   return (
     <AnchorDesktopFrame
       tabName="Catalog Sync"
-      showTerminal={showTerminal}
-      showCode={showCode}
-      onToggleTerminal={() => setShowTerminal((v) => !v)}
-      onToggleCode={() => setShowCode((v) => !v)}
-      terminalTitle="../studio/northbound-app"
-      terminalLines={[
-        { prompt: true, text: "populate tracklist from studio catalog" },
-        { dot: true, text: 'fetch("api.northbound.fm/sundays")' },
-        { dot: true, text: `200 OK · bound ${visibleCount} rows live` },
-      ]}
+      terminalOpen={terminalOpen}
+      onToggleTerminal={() => setTerminalOpen((v) => !v)}
     >
-      <div className="w-full max-w-[920px] rounded-[8px] border border-white/15 bg-[#161B26] p-6 text-[#E6EAF2] shadow-2xl">
-        <div className="grid grid-cols-[20px_1fr_1fr_auto] gap-3 px-2 pb-2 text-[10px] font-mono uppercase tracking-[0.06em] text-white/40">
-          <span>#</span>
-          <span>Song</span>
-          <span className="hidden sm:block">Album</span>
-          <span>Time</span>
-        </div>
-        <div className="divide-y divide-white/5">
-          {PLAYLIST_ROWS.map((r, idx) => {
-            const populated = idx < visibleCount;
-            return (
-              <div
-                key={r.n}
-                className="grid grid-cols-[20px_1fr_1fr_auto] items-center gap-3 px-2 py-2.5 text-[12px] transition-opacity duration-200"
-                style={{ opacity: populated ? 1 : 0.18 }}
-              >
-                <span className="font-mono text-[11px] text-white/45">{r.n}</span>
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="h-7 w-7 shrink-0 rounded-[4px] border border-white/10"
-                    style={{ backgroundColor: r.hue }}
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-white/95">
-                      {populated ? r.song : "Album name"}
-                    </div>
-                    <div className="truncate text-[10px] text-white/50">
-                      {populated ? r.artist : "Artist"}
+      <div className="relative flex h-full w-full items-center justify-center">
+        {/* Populated Photographic Release Catalog */}
+        <div className="flex h-full w-full max-w-[820px] flex-col overflow-hidden rounded-[6px] border border-white/[0.1] bg-[#141822] text-[#E8EAED] shadow-[0_22px_48px_rgba(0,0,0,0.4)]">
+          {/* Header with featured album cover photo */}
+          <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3.5">
+            <div className="flex items-center gap-3.5">
+              <img
+                src={VINYL_SUNDAYS_COVER}
+                alt="Vinyl Sundays"
+                className="h-11 w-11 rounded-[4px] object-cover ring-1 ring-white/15"
+              />
+              <div>
+                <div className="text-[14px] font-semibold text-[#F6F7F9]">
+                  Northbound Studio Catalog
+                </div>
+                <div className="font-mono text-[10.5px] text-[#8F96A6]">
+                  GET https://api.northbound.fm/v1/playlists/vinyl-sundays
+                </div>
+              </div>
+            </div>
+            <span className="font-mono text-[11px] text-[#4CC38A]">
+              200 OK · 10 tracks
+            </span>
+          </div>
+
+          {/* Column Headers */}
+          <div className="grid grid-cols-[28px_1.4fr_1fr_90px_54px] items-center gap-3 border-b border-white/[0.06] px-5 py-2 text-[9.5px] tracking-[0.06em] text-[#7D8596] uppercase">
+            <span>#</span>
+            <span>Track &amp; Cover</span>
+            <span>Release</span>
+            <span className="text-right">Plays</span>
+            <span className="text-right">Time</span>
+          </div>
+
+          {/* All 6 Real Rows with Album Art Photography */}
+          <div className="flex flex-1 flex-col divide-y divide-white/[0.05]">
+            {SHOWCASE_TRACKS.slice(0, 6).map((row, idx) => {
+              const isSelected = idx === selectedIdx;
+              return (
+                <div
+                  key={row.num}
+                  onClick={() => setSelectedIdx(idx)}
+                  className={`grid cursor-pointer grid-cols-[28px_1.4fr_1fr_90px_54px] items-center gap-3 px-5 py-2 transition-colors ${
+                    isSelected ? "bg-[#4C8EEF]/14" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="font-mono text-[11px] text-[#8F96A6] tabular-nums">
+                    {row.num}
+                  </span>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={row.cover}
+                      alt={row.album}
+                      className="h-9 w-9 shrink-0 rounded-[4px] object-cover ring-1 ring-white/10"
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate text-[12px] font-medium text-[#F1F3F5]">
+                        {row.title}
+                      </div>
+                      <div className="truncate text-[10.5px] text-[#8F96A6]">
+                        {row.artist}
+                      </div>
                     </div>
                   </div>
+                  <div className="truncate text-[11.5px] text-[#A9B0BE]">
+                    {row.album}
+                  </div>
+                  <div className="text-right font-mono text-[11px] text-[#8F96A6] tabular-nums">
+                    {row.streams}
+                  </div>
+                  <div className="text-right font-mono text-[11px] text-[#4C8EEF] tabular-nums">
+                    {row.duration}
+                  </div>
                 </div>
-                <span className="hidden sm:block truncate text-white/55">
-                  {populated ? r.album : "Pending"}
-                </span>
-                <span className="font-mono text-[11px] tabular-nums text-white/55">
-                  {populated ? r.time : "0:00"}
-                </span>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
+
+        {/* Live Data Fetch Terminal */}
+        {terminalOpen && (
+          <div className="absolute bottom-2 left-3 z-20 hidden w-[365px] md:block">
+            <FloatingTerminalWindow
+              cwd="../studio/northbound-app"
+              prompt="populate playlist rows from live catalog endpoint"
+              entries={[
+                `row[${currentRow.num}] = "${currentRow.title}" (${currentRow.album})`,
+                `cover = "${currentRow.cover}" · ${currentRow.streams} plays`,
+                "All 6 album thumbnails & metadata hydrated live.",
+              ]}
+            />
+          </div>
+        )}
       </div>
     </AnchorDesktopFrame>
   );
 }
 
 /**
- * Showcase 3: Anti-slop responsive screens fanning cleanly inside Anchor canvas.
+ * Section 4: Hand Off Boilerplate Work (Real 3-Screen Mobile App Artboards with photography)
  */
 export function MultiScreenMobileStage() {
-  const reduced = useReducedMotion();
-  const [selectedScreen, setSelectedScreen] = useState(1);
-  const [showTerminal, setShowTerminal] = useState(true);
-  const [showCode, setShowCode] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [activeScreen, setActiveScreen] = useState(1);
 
   useEffect(() => {
-    if (reduced) return undefined;
     const id = setInterval(() => {
-      setSelectedScreen((prev) => (prev + 1) % 3);
-    }, 3200);
+      setActiveScreen((prev) => (prev + 1) % 3);
+    }, 2800);
     return () => clearInterval(id);
-  }, [reduced]);
+  }, []);
+
+  const names = ["Mobile / Home", "Mobile / Playlist", "Mobile / Library"];
 
   return (
     <AnchorDesktopFrame
       tabName="Mobile Variants"
-      showTerminal={showTerminal}
-      showCode={showCode}
-      onToggleTerminal={() => setShowTerminal((v) => !v)}
-      onToggleCode={() => setShowCode((v) => !v)}
-      terminalTitle="../studio/northbound-app"
-      terminalLines={[
-        { prompt: true, text: "generate responsive mobile layouts" },
-        { dot: true, text: "anchor – create_artboard (390×844)" },
-        { dot: true, text: "3 screens synced to tokens" },
-      ]}
+      terminalOpen={terminalOpen}
+      onToggleTerminal={() => setTerminalOpen((v) => !v)}
     >
-      <div className="w-full max-w-[920px] grid grid-cols-1 md:grid-cols-3 gap-5 items-end">
-        {[
-          { title: "Mobile / Home", subtitle: "Recently played", items: ["Vinyl Sundays", "Quiet Village", "Late Night Heat"] },
-          { title: "Mobile / Playlist", subtitle: "Vinyl Sundays", items: ["Dust on the Needle", "Crackle & Hum", "Breakfast in Mono"] },
-          { title: "Mobile / Library", subtitle: "Saved Collections", items: ["Sunday Spins", "Golden Hour", "Wildflower Days"] },
-        ].map((screen, idx) => {
-          const active = idx === selectedScreen;
-          return (
-            <button
-              key={screen.title}
-              type="button"
-              onClick={() => setSelectedScreen(idx)}
-              className={`rounded-[10px] border bg-[#161B26] p-4 text-left text-white transition-[border-color,opacity] duration-200 cursor-pointer ${
-                active ? "border-[#4C8EEF] opacity-100" : "border-white/15 opacity-65 hover:opacity-90"
-              }`}
-            >
-              <div className="mb-3 flex items-center justify-between font-mono text-[10px]">
-                <span className={active ? "text-[#81ADEC]" : "text-white/45"}>{screen.title}</span>
-                <span className="text-white/40">390&times;844</span>
-              </div>
-              <div className="text-[14px] font-medium mb-3">{screen.subtitle}</div>
-              <div className="divide-y divide-white/5 text-[11px] text-white/75">
-                {screen.items.map((item) => (
-                  <div key={item} className="py-2 flex items-center justify-between">
-                    <span className="truncate">{item}</span>
-                    <span className="text-white/35">&rsaquo;</span>
-                  </div>
-                ))}
-              </div>
-            </button>
-          );
-        })}
+      <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+        {/* Shared Full-Fidelity 3-Screen Mobile Artboards with Real Photos */}
+        <MobileScreensArtboard
+          activeIndex={activeScreen}
+          showSelection
+          cardWidth={172}
+        />
+
+        {terminalOpen && (
+          <div className="absolute bottom-2 left-3 z-20 hidden w-[340px] md:block">
+            <FloatingTerminalWindow
+              cwd="../studio/northbound-app"
+              prompt="generate responsive mobile breakpoints"
+              entries={[
+                "anchor - create_artboard -> Mobile / Home (390×844)",
+                `Selected -> ${names[activeScreen]}`,
+                "Shared tokens & cover assets synced across 3 artboards.",
+              ]}
+            />
+          </div>
+        )}
       </div>
     </AnchorDesktopFrame>
   );
