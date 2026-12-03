@@ -7,7 +7,7 @@ export default function robots() {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/learn", "/login"],
+        allow: ["/", "/pricing", "/docs", "/learn", "/login"],
         disallow: [
           "/api/",
           "/file/",

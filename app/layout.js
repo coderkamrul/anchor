@@ -136,7 +136,7 @@ export default function RootLayout({ children }) {
                 try {
                   var key = "canvastool:theme";
                   var stored = window.localStorage.getItem(key);
-                  var mode = (stored === "light" || stored === "dark" || stored === "system") ? stored : "system";
+                  var mode = (stored === "light" || stored === "dark" || stored === "system") ? stored : "dark";
                   var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
                   var resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
                   var root = document.documentElement;

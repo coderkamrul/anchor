@@ -5,9 +5,10 @@ import Link from "next/link";
 import {
   ArrowRight,
   Check,
-  ChevronDown,
   Code2,
   Component,
+  Download,
+  History,
   Layers,
   LayoutGrid,
   MousePointer2,
@@ -20,246 +21,181 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useSession } from "@/lib/auth";
-import ThemeToggleButton from "@/components/ThemeToggleButton";
+import {
+  MarketingFooter,
+  MarketingHeader,
+} from "@/components/marketing/MarketingChrome";
 
-const TRANSITION_CLS =
-  "transition-[background-color,border-color,color,opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]";
+const EASE = [0.22, 1, 0.36, 1];
 
 const HERO_SCENES = [
   {
     id: "hero",
-    label: "Marketing Hero",
-    frameName: "Hero_Canvas_1440",
+    label: "Hero Artboard",
+    frameName: "Hero_Showcase_1440",
     dims: "1440 × 900",
     gap: "24 px",
     padding: "48 px",
     radius: "16 px",
-    accent: "#10B981",
-    surface: "#FFFFFF",
+    accent: "#679EEE",
     nodes: [
-      { id: "n1", name: "Navbar / Desktop", type: "Frame" },
-      { id: "n2", name: "Headline Stack", type: "Auto" },
-      { id: "n3", name: "Primary CTA Group", type: "Row" },
-      { id: "n4", name: "Vector Artboard", type: "Canvas" },
+      { id: "n1", name: "Navbar / Sticky", type: "Frame" },
+      { id: "n2", name: "Display Headline", type: "Auto" },
+      { id: "n3", name: "Action Bar", type: "Row" },
+      { id: "n4", name: "Shader Backdrop", type: "Layer" },
     ],
   },
   {
     id: "components",
     label: "Component System",
-    frameName: "Card_Metric_380",
+    frameName: "Metric_Card_380",
     dims: "380 × 260",
     gap: "16 px",
     padding: "24 px",
     radius: "12 px",
-    accent: "#0D99FF",
-    surface: "#FAFAFA",
+    accent: "#10B981",
     nodes: [
-      { id: "c1", name: "Metric Header", type: "Row" },
-      { id: "c2", name: "Sparkline Path", type: "Vector" },
-      { id: "c3", name: "Delta Pill (+18%)", type: "Badge" },
-      { id: "c4", name: "Action Footer", type: "Auto" },
+      { id: "c1", name: "Header Row", type: "Row" },
+      { id: "c2", name: "Vector Curve", type: "Path" },
+      { id: "c3", name: "Delta Pill", type: "Badge" },
+      { id: "c4", name: "Actions", type: "Auto" },
     ],
   },
   {
     id: "tokens",
-    label: "Design Tokens",
-    frameName: "Theme_Matrix_Dark",
+    label: "Tokens & Themes",
+    frameName: "Surface_Matrix_Dark",
     dims: "1024 × 640",
     gap: "20 px",
     padding: "32 px",
     radius: "14 px",
-    accent: "#10B981",
-    surface: "#141415",
+    accent: "#81ADEC",
     nodes: [
-      { id: "t1", name: "surface.canvas", type: "Token" },
-      { id: "t2", name: "accent.emerald", type: "Token" },
-      { id: "t3", name: "accent.cobalt", type: "Token" },
-      { id: "t4", name: "border.hairline", type: "Token" },
+      { id: "t1", name: "surface.black", type: "#080808" },
+      { id: "t2", name: "surface.paper", type: "#FCFCF9" },
+      { id: "t3", name: "accent.blue", type: "#679EEE" },
+      { id: "t4", name: "accent.emerald", type: "#10B981" },
     ],
   },
 ];
 
-const WORKFLOW_BRANDS = [
+const CANVAS_EFFECTS = [
+  { id: "clean", label: "Clean Vector" },
+  { id: "grid", label: "10px Grid" },
+  { id: "halftone", label: "Halftone" },
+];
+
+const MARQUEE_NAMES = [
   "Northstar",
   "Loomwork",
   "Forma Lab",
   "Baseline",
   "Draftkit",
   "Axis Studio",
+  "Mono Systems",
+  "Vectorhouse",
 ];
 
-const FAQS = [
-  {
-    q: "How does Anchor keep artboards separate from dashboard themes?",
-    a: "Dashboard chrome respects your Light, Dark, or System setting cleanly, while every canvas document preserves its exact artboard fills, tokens, and color values.",
-  },
-  {
-    q: "Can I use Anchor immediately before creating an account?",
-    a: "Yes. You can explore your local workspace directly at any time, or create a verified cloud account to sync files, thumbnails, and shared workspaces across devices.",
-  },
-  {
-    q: "How does new-account email verification work?",
-    a: "Every new password account sends a 6-digit verification code to your email before activation. You can also sign in with one-time codes or Google.",
-  },
-  {
-    q: "What formats and layout primitives does the canvas support?",
-    a: "Frames with auto-layout rules, vector paths, rounded rectangles, typography with Google Fonts loading, image fills stored on object storage, and snapshot versioning.",
-  },
-];
-
-export default function LandingPage() {
-  const { status, user } = useSession();
+export default function HomePage() {
+  const { status } = useSession();
   const [sceneIdx, setSceneIdx] = useState(0);
-  const [splitTab, setSplitTab] = useState("tokens"); // "tokens" | "spec"
-  const [openFaq, setOpenFaq] = useState(0);
+  const [effectMode, setEffectMode] = useState("grid");
+  const [splitTab, setSplitTab] = useState("tokens");
 
   const activeScene = HERO_SCENES[sceneIdx] || HERO_SCENES[0];
   const isSignedIn = status === "signed-in";
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] dark:bg-[#0D0D0E] text-[#171717] dark:text-[#EDEDED] font-sans antialiased selection:bg-[#10B981]/20 selection:text-[#10B981]">
-      {/* 1. Top Navigation (MagicPath structural rhythm, Anchor tokens) */}
-      <header className="sticky top-0 z-40 h-16 border-b border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA]/85 dark:bg-[#0D0D0E]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-[#0D99FF]"
-          >
-            <img
-              src="/brand-logo-light.png"
-              alt="Anchor"
-              className="h-7 w-7 rounded-lg border border-[#E4E4E7] object-cover shrink-0 block dark:hidden"
-            />
-            <img
-              src="/brand-logo-dark.png"
-              alt="Anchor"
-              className="h-7 w-7 rounded-lg border border-[#27272A] object-cover shrink-0 hidden dark:block"
-            />
-            <span className="text-[15px] font-semibold tracking-[-0.015em]">
-              Anchor
-            </span>
-          </Link>
+    <div className="min-h-screen bg-[#FCFCF9] dark:bg-[#080808] text-[#181818] dark:text-[#FCFCF9] font-sans antialiased selection:bg-[#679EEE]/25 selection:text-[#679EEE]">
+      <MarketingHeader />
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[#525252] dark:text-[#A1A1A6]"
-          >
-            <a href="#features" className={`hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}>
-              Features
-            </a>
-            <a href="#workflow" className={`hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}>
-              Workflow
-            </a>
-            <a href="#tools" className={`hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}>
-              Canvas Tools
-            </a>
-            <a href="#faq" className={`hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}>
-              FAQ
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-2.5">
-            <ThemeToggleButton />
-
-            {isSignedIn ? (
-              <Link
-                href="/dashboard"
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#171717] dark:bg-[#EDEDED] px-4 text-[13px] font-medium text-white dark:text-[#141415] hover:opacity-90 active:scale-[0.98] ${TRANSITION_CLS}`}
-              >
-                <span>Open workspace</span>
-                <ArrowRight size={15} strokeWidth={1.7} aria-hidden="true" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className={`inline-flex h-9 items-center rounded-lg px-3.5 text-[13px] font-medium text-[#525252] dark:text-[#A1A1A6] hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS}`}
-                >
-                  Sign in
-                </Link>
-                <Link
-                  href="/login?view=signup"
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#10B981] px-4 text-[13px] font-medium text-white hover:bg-[#059669] active:scale-[0.98] shadow-[0_1px_2px_rgba(16,185,129,0.25)] ${TRANSITION_CLS}`}
-                >
-                  <span>Start designing free</span>
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* 2. Hero + Interactive Editor Showcase */}
-      <section className="relative overflow-hidden border-b border-[#E4E4E7] dark:border-[#27272A]">
-        {/* Subtle vector grid + radial glow */}
+      {/* 1. Hero Section (Paper Black Aesthetic + Staggered Reveal) */}
+      <section className="relative overflow-hidden border-b border-black/[0.08] dark:border-white/[0.08]">
+        {/* Paper 16px drafting texture + soft midnight glow */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
+          className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.07]"
           style={{
             backgroundImage:
-              "radial-gradient(#D4D4D8 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
+              "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
+            backgroundSize: "32px 32px",
           }}
         />
-        <div
+        <motion.div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-28 left-1/2 h-[420px] w-[780px] -translate-x-1/2 rounded-full blur-3xl opacity-25 dark:opacity-20"
+          animate={{ scale: [1, 1.06, 1], opacity: [0.22, 0.32, 0.22] }}
+          transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+          className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[860px] -translate-x-1/2 rounded-full blur-3xl"
           style={{
             background:
-              "radial-gradient(circle, rgba(16,185,129,0.5) 0%, rgba(13,153,255,0.35) 45%, transparent 72%)",
+              "radial-gradient(circle, rgba(103,158,238,0.35) 0%, rgba(16,185,129,0.2) 45%, transparent 72%)",
           }}
         />
 
-        <div className="relative mx-auto max-w-6xl px-5 pt-16 pb-20 sm:px-8 sm:pt-24 sm:pb-24">
+        <div className="relative mx-auto max-w-[1200px] px-5 pt-16 pb-24 sm:px-8 sm:pt-24">
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.55, ease: EASE }}
             className="mx-auto max-w-3xl text-center"
           >
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E4E4E7] dark:border-[#27272A] bg-white/90 dark:bg-[#19191B]/90 px-3.5 py-1 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] shadow-2xs">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-              <span>Anchor Studio · Precision Vector & Auto-Layout</span>
-            </div>
+            {/* Paper-style announcement link pill */}
+            <Link
+              href="/pricing"
+              className="group inline-flex items-center gap-2 rounded-full border border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#141416]/90 px-3.5 py-1 text-xs font-medium text-[#5B5B5B] dark:text-[#A8A8A8] hover:border-[#679EEE]/50 transition-colors"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#679EEE]" />
+              <span>Anchor Pro via Whop &amp; Email OTP now live</span>
+              <ArrowRight
+                size={12}
+                className="transition-transform group-hover:translate-x-0.5"
+              />
+            </Link>
 
-            <h1 className="mt-6 text-[40px] sm:text-[58px] font-semibold leading-[1.06] tracking-[-0.03em] text-[#171717] dark:text-[#EDEDED]">
-              Vector precision,
-              <span className="block bg-gradient-to-r from-[#10B981] to-[#0D99FF] bg-clip-text text-transparent">
-                snapped to your system.
-              </span>
+            <h1 className="mt-7 text-[44px] sm:text-[68px] font-medium leading-[1.02] tracking-[-0.04em] text-[#181818] dark:text-white">
+              design incredible
             </h1>
+            <h2 className="mt-3 text-[20px] sm:text-[26px] font-normal leading-[1.25] tracking-[-0.02em] text-[#424242] dark:text-[#C1C1C0]">
+              the connected canvas for teams shipping real interfaces
+            </h2>
 
-            <p className="mx-auto mt-5 max-w-2xl text-[15px] sm:text-[17px] leading-relaxed text-[#525252] dark:text-[#A1A1A6]">
-              Compose infinite artboards, responsive auto-layout frames, shared design tokens, and production-ready UI specs in one clean cloud workspace.
+            <p className="mx-auto mt-5 max-w-2xl text-[15px] leading-relaxed text-[#666666] dark:text-[#909090]">
+              Anchor connects your vector artboards, responsive auto-layout rules, live tokens, and cloud snapshots on one unified space — so nothing gets lost between design and code.
             </p>
 
+            {/* Hero Actions matching Paper */}
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href={isSignedIn ? "/dashboard" : "/login?view=signup"}
-                className={`inline-flex h-11 items-center gap-2 rounded-xl bg-[#171717] dark:bg-[#EDEDED] px-6 text-[14px] font-medium text-white dark:text-[#141415] hover:opacity-90 active:scale-[0.98] shadow-sm ${TRANSITION_CLS}`}
-              >
-                <span>{isSignedIn ? "Go to your workspace" : "Start designing free"}</span>
-                <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
-              </Link>
-              <Link
-                href="/dashboard"
-                className={`inline-flex h-11 items-center gap-2 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] px-5 text-[14px] font-medium text-[#171717] dark:text-[#EDEDED] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] active:scale-[0.98] ${TRANSITION_CLS}`}
-              >
-                <Layers size={16} strokeWidth={1.6} aria-hidden="true" />
-                <span>{isSignedIn ? `Signed in as ${user?.email}` : "Launch local canvas"}</span>
-              </Link>
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
+                <Link
+                  href="/learn"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/12 dark:border-white/15 bg-white dark:bg-[#141416] px-5 text-[14px] font-medium text-[#181818] dark:text-white hover:bg-[#EFEFE4] dark:hover:bg-[#1E1E22] transition-colors"
+                >
+                  <Download size={15} strokeWidth={1.7} />
+                  <span>download Anchor</span>
+                </Link>
+              </motion.div>
+
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
+                <Link
+                  href={isSignedIn ? "/dashboard" : "/dashboard"}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#181818] dark:bg-white px-6 text-[14px] font-medium text-[#FCFCF9] dark:text-[#080808] hover:opacity-90 transition-opacity shadow-[0_8px_28px_rgba(0,0,0,0.25)]"
+                >
+                  <span>open Anchor in the browser</span>
+                  <ArrowRight size={15} strokeWidth={1.8} />
+                </Link>
+              </motion.div>
             </div>
           </motion.div>
 
-          {/* Interactive Framed Anchor Editor Mockup (MagicPath hero product frame inspiration) */}
+          {/* Animated Framed Interactive Canvas Showcase */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
+            initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-14 overflow-hidden rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#161618] shadow-[0_24px_60px_rgba(0,0,0,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+            transition={{ duration: 0.65, delay: 0.14, ease: EASE }}
+            className="mt-14 overflow-hidden rounded-2xl border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-[#0D0D0F] shadow-[0_32px_90px_rgba(0,0,0,0.12)] dark:shadow-[0_32px_100px_rgba(0,0,0,0.8)]"
           >
-            {/* Editor Window Chrome */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] px-4 py-2.5">
+            {/* Studio Window Topbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] dark:border-white/[0.08] bg-[#F5F5F2] dark:bg-[#121214] px-4 py-2.5">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/brand-logo-light.png"
@@ -271,19 +207,16 @@ export default function LandingPage() {
                   alt=""
                   className="h-5 w-5 rounded-[5px] object-cover hidden dark:block"
                 />
-                <span className="text-xs font-medium text-[#171717] dark:text-[#EDEDED]">
-                  Design System 2.0.anc
-                </span>
-                <span className="hidden sm:inline-flex items-center rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#232325] px-2 py-0.5 font-mono text-[11px] text-[#737373] dark:text-[#85858B]">
-                  100%
+                <span className="font-mono text-xs text-[#181818] dark:text-[#FCFCF9]">
+                  welcome.anchor
                 </span>
               </div>
 
-              {/* Interactive Artboard Scene Switcher */}
+              {/* Artboard Scene Tabs */}
               <div
                 role="tablist"
-                aria-label="Preview canvas scenes"
-                className="flex items-center gap-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#F4F4F5] dark:bg-[#141415] p-0.5"
+                aria-label="Canvas scenes"
+                className="flex items-center gap-1 rounded-lg border border-black/[0.08] dark:border-white/[0.08] bg-white/70 dark:bg-[#080808] p-0.5"
               >
                 {HERO_SCENES.map((scene, idx) => {
                   const selected = idx === sceneIdx;
@@ -294,102 +227,162 @@ export default function LandingPage() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setSceneIdx(idx)}
-                      className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${TRANSITION_CLS} ${selected
-                        ? "bg-white dark:bg-[#232325] text-[#171717] dark:text-[#EDEDED] shadow-2xs"
-                        : "text-[#737373] dark:text-[#85858B] hover:text-[#171717] dark:hover:text-[#EDEDED]"
+                      className={`relative rounded-[6px] px-3 py-1 text-xs font-medium transition-colors ${selected
+                        ? "text-[#181818] dark:text-white"
+                        : "text-[#666666] dark:text-[#909090] hover:text-[#181818] dark:hover:text-white"
                         }`}
                     >
-                      {scene.label}
+                      {selected && (
+                        <motion.span
+                          layoutId="hero-scene-pill"
+                          transition={{ type: "spring", stiffness: 360, damping: 30 }}
+                          className="absolute inset-0 rounded-[6px] bg-white dark:bg-[#1E1E22] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{scene.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <div className="hidden md:flex items-center gap-1.5 text-xs text-[#737373] dark:text-[#85858B]">
-                <span className="h-2 w-2 rounded-full bg-[#10B981]" />
-                <span>Auto-saved</span>
+              {/* Surface Effect Toggle */}
+              <div className="hidden md:flex items-center gap-1 font-mono text-[11px]">
+                {CANVAS_EFFECTS.map((ef) => (
+                  <button
+                    key={ef.id}
+                    type="button"
+                    onClick={() => setEffectMode(ef.id)}
+                    className={`rounded px-2 py-0.5 transition-colors ${effectMode === ef.id
+                      ? "bg-[#679EEE]/15 text-[#2D6FCD] dark:text-[#81ADEC]"
+                      : "text-[#666666] dark:text-[#909090] hover:text-[#181818] dark:hover:text-white"
+                      }`}
+                  >
+                    {ef.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* 3-Pane Studio Canvas Mock */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[380px]">
-              {/* Left Layers Sidebar */}
-              <div className="hidden lg:flex lg:col-span-3 flex-col border-r border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#141415] p-3.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#737373] dark:text-[#85858B]">
+            {/* 3-Column Editor Canvas Preview */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[410px]">
+              {/* Layers Sidebar */}
+              <div className="hidden lg:flex lg:col-span-3 flex-col border-r border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#0B0B0D] p-3.5">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-[#666666] dark:text-[#666666]">
                   Layers · {activeScene.label}
                 </div>
                 <div className="mt-3 space-y-1">
-                  {activeScene.nodes.map((node, idx) => (
-                    <div
+                  {activeScene.nodes.map((node, i) => (
+                    <motion.div
                       key={node.id}
-                      className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-xs ${idx === 1
-                        ? "bg-[#0D99FF]/10 text-[#0070C9] dark:text-[#38A8FF] font-medium"
-                        : "text-[#525252] dark:text-[#A1A1A6]"
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.22, delay: i * 0.04 }}
+                      className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-xs ${i === 1
+                        ? "bg-[#679EEE]/15 text-[#2D6FCD] dark:text-[#81ADEC] font-medium"
+                        : "text-[#5B5B5B] dark:text-[#909090]"
                         }`}
                     >
                       <span className="truncate">{node.name}</span>
-                      <span className="font-mono text-[10px] opacity-70">{node.type}</span>
-                    </div>
+                      <span className="font-mono text-[10px] opacity-75">
+                        {node.type}
+                      </span>
+                    </motion.div>
                   ))}
                 </div>
 
-                {/* Mini Left Floating Tool Strip */}
-                <div className="mt-auto pt-4 flex items-center gap-1.5 border-t border-[#E4E4E7] dark:border-[#27272A]">
-                  {[MousePointer2, LayoutGrid, PenTool, Type, Palette].map((ToolIcon, i) => (
-                    <div
-                      key={i}
-                      className={`flex h-7 w-7 items-center justify-center rounded-md border ${i === 0
-                        ? "border-[#0D99FF]/40 bg-[#0D99FF]/10 text-[#0D99FF]"
-                        : "border-[#E4E4E7] dark:border-[#27272A] text-[#737373] dark:text-[#85858B]"
-                        }`}
-                    >
-                      <ToolIcon size={13} strokeWidth={1.6} aria-hidden="true" />
-                    </div>
-                  ))}
+                <div className="mt-auto pt-4 flex items-center gap-1.5 border-t border-black/[0.06] dark:border-white/[0.06]">
+                  {[MousePointer2, LayoutGrid, PenTool, Type, Palette].map(
+                    (ToolIcon, i) => (
+                      <div
+                        key={i}
+                        className={`flex h-7 w-7 items-center justify-center rounded-md border ${i === 0
+                          ? "border-[#679EEE]/40 bg-[#679EEE]/15 text-[#679EEE]"
+                          : "border-black/10 dark:border-white/10 text-[#666666] dark:text-[#909090]"
+                          }`}
+                      >
+                        <ToolIcon size={13} strokeWidth={1.6} />
+                      </div>
+                    ),
+                  )}
                 </div>
               </div>
 
-              {/* Center Infinite Canvas Artboard */}
-              <div className="lg:col-span-6 relative flex items-center justify-center bg-[#F4F4F5] dark:bg-[#111113] p-6 sm:p-10 overflow-hidden">
-                <div
+              {/* Center Interactive Infinite Canvas */}
+              <div className="lg:col-span-6 relative flex items-center justify-center bg-[#EFEFE4] dark:bg-[#050506] p-8 sm:p-12 overflow-hidden">
+                {effectMode === "grid" && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-[0.4] dark:opacity-[0.14]"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
+                      backgroundSize: "16px 16px",
+                    }}
+                  />
+                )}
+                {effectMode === "halftone" && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-[0.45] dark:opacity-[0.22]"
+                    style={{
+                      backgroundImage:
+                        "radial-gradient(currentColor 1.2px, transparent 1.2px)",
+                      backgroundSize: "14px 14px",
+                    }}
+                  />
+                )}
+
+                {/* Animated Live Collaborator Cursor */}
+                <motion.div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 opacity-40 dark:opacity-20"
-                  style={{
-                    backgroundImage: "radial-gradient(#A1A1AA 1px, transparent 1px)",
-                    backgroundSize: "16px 16px",
-                  }}
-                />
+                  animate={{ x: [0, 26, -12, 0], y: [0, -14, 10, 0] }}
+                  transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
+                  className="pointer-events-none absolute bottom-6 right-8 z-20 hidden sm:flex items-center gap-1"
+                >
+                  <MousePointer2
+                    size={15}
+                    className="fill-[#679EEE] text-[#080808]"
+                  />
+                  <span className="rounded-full bg-[#679EEE] px-2 py-0.5 text-[10px] font-medium text-[#080808] shadow-md">
+                    Alex · Live
+                  </span>
+                </motion.div>
 
-                {/* Selected Frame with Corner Anchor Handles */}
-                <div className="relative w-full max-w-[390px] rounded-xl border border-[#0D99FF] bg-white dark:bg-[#1C1C1F] p-5 shadow-lg">
-                  {/* 4 corner vector anchor nodes matching Anchor brand logo */}
-                  <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-[2px] border border-[#0D99FF] bg-white dark:bg-[#141415]" />
-                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-[2px] border border-[#0D99FF] bg-white dark:bg-[#141415]" />
-                  <span className="absolute -bottom-1 -left-1 h-2.5 w-2.5 rounded-[2px] border border-[#0D99FF] bg-white dark:bg-[#141415]" />
-                  <span className="absolute -bottom-1 -right-1 h-2.5 w-2.5 rounded-[2px] border border-[#0D99FF] bg-white dark:bg-[#141415]" />
+                {/* Active Vector Artboard with Animated Selection Anchor Nodes */}
+                <motion.div
+                  key={activeScene.id}
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{ duration: 0.35, ease: EASE }}
+                  className="relative w-full max-w-[400px] rounded-xl border border-[#679EEE] bg-white dark:bg-[#121214] p-6 shadow-2xl"
+                >
+                  <span className="absolute -top-1.5 -left-1.5 h-3 w-3 rounded-[3px] border border-[#679EEE] bg-white dark:bg-[#080808]" />
+                  <span className="absolute -top-1.5 -right-1.5 h-3 w-3 rounded-[3px] border border-[#679EEE] bg-white dark:bg-[#080808]" />
+                  <span className="absolute -bottom-1.5 -left-1.5 h-3 w-3 rounded-[3px] border border-[#679EEE] bg-white dark:bg-[#080808]" />
+                  <span className="absolute -bottom-1.5 -right-1.5 h-3 w-3 rounded-[3px] border border-[#679EEE] bg-white dark:bg-[#080808]" />
 
-                  <div className="flex items-center justify-between text-[11px] font-mono text-[#0D99FF] mb-3">
+                  <div className="flex items-center justify-between font-mono text-[11px] text-[#679EEE] mb-3.5">
                     <span>{activeScene.frameName}</span>
                     <span>{activeScene.dims}</span>
                   </div>
 
                   {sceneIdx === 0 && (
                     <div className="space-y-3">
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#10B981]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#10B981]">
-                        <Sparkles size={11} /> Ready for production
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#10B981]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#10B981]">
+                        <Sparkles size={11} /> Connected canvas
                       </div>
-                      <div className="text-lg font-semibold tracking-tight text-[#171717] dark:text-[#EDEDED]">
-                        Unified Interface Canvas
+                      <div className="text-lg font-medium tracking-tight text-[#181818] dark:text-white">
+                        Ship exact pixels cleanly
                       </div>
-                      <p className="text-xs leading-relaxed text-[#525252] dark:text-[#A1A1A6]">
-                        Responsive frames with pixel-locked anchor constraints and reusable spacing tokens.
+                      <p className="text-xs leading-relaxed text-[#666666] dark:text-[#909090]">
+                        Auto-layout constraints, live CSS tokens, and vector geometry synchronized in one workspace.
                       </p>
                       <div className="flex gap-2 pt-1">
-                        <div className="h-7 rounded-md bg-[#10B981] px-3 flex items-center text-[11px] font-medium text-white">
+                        <div className="h-7 rounded-lg bg-[#181818] dark:bg-white px-3 flex items-center text-[11px] font-medium text-white dark:text-[#080808]">
                           Publish
                         </div>
-                        <div className="h-7 rounded-md border border-[#E4E4E7] dark:border-[#27272A] px-3 flex items-center text-[11px] text-[#525252] dark:text-[#A1A1A6]">
-                          Inspect
+                        <div className="h-7 rounded-lg border border-black/10 dark:border-white/15 px-3 flex items-center text-[11px] text-[#666666] dark:text-[#A8A8A8]">
+                          Tokens
                         </div>
                       </div>
                     </div>
@@ -398,20 +391,24 @@ export default function LandingPage() {
                   {sceneIdx === 1 && (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-[#737373] dark:text-[#85858B]">
-                          Weekly throughput
+                        <span className="text-xs text-[#666666] dark:text-[#909090]">
+                          Render throughput
                         </span>
-                        <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#10B981]">
-                          +18.4%
+                        <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#10B981]">
+                          60 fps
                         </span>
                       </div>
-                      <div className="text-2xl font-semibold tabular-nums">142 frames</div>
+                      <div className="text-2xl font-medium tabular-nums">
+                        148 layers
+                      </div>
                       <div className="grid grid-cols-6 items-end gap-1.5 h-16 pt-2">
-                        {[38, 52, 44, 68, 84, 100].map((pct, i) => (
-                          <div
+                        {[42, 60, 50, 74, 88, 100].map((pct, i) => (
+                          <motion.div
                             key={i}
-                            className="rounded-t-[3px] bg-gradient-to-t from-[#0D99FF] to-[#10B981]"
-                            style={{ height: `${pct}%`, opacity: 0.4 + i * 0.12 }}
+                            initial={{ height: 0 }}
+                            animate={{ height: `${pct}%` }}
+                            transition={{ duration: 0.4, delay: i * 0.05 }}
+                            className="rounded-t-[3px] bg-gradient-to-t from-[#679EEE] to-[#10B981]"
                           />
                         ))}
                       </div>
@@ -421,61 +418,71 @@ export default function LandingPage() {
                   {sceneIdx === 2 && (
                     <div className="grid grid-cols-2 gap-2.5">
                       {[
-                        { name: "emerald-500", hex: "#10B981" },
-                        { name: "studio-blue", hex: "#0D99FF" },
-                        { name: "surface-light", hex: "#FAFAFA" },
-                        { name: "surface-dark", hex: "#141415" },
+                        { name: "paper.black", hex: "#080808" },
+                        { name: "paper.cream", hex: "#FCFCF9" },
+                        { name: "paper.blue", hex: "#679EEE" },
+                        { name: "anchor.mint", hex: "#10B981" },
                       ].map((tok) => (
                         <div
                           key={tok.name}
-                          className="flex items-center gap-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] p-2"
+                          className="flex items-center gap-2 rounded-lg border border-black/10 dark:border-white/10 p-2"
                         >
                           <span
-                            className="h-5 w-5 shrink-0 rounded border border-black/10"
+                            className="h-5 w-5 shrink-0 rounded border border-white/15"
                             style={{ backgroundColor: tok.hex }}
                           />
                           <div className="min-w-0">
-                            <div className="truncate text-[11px] font-medium">{tok.name}</div>
-                            <div className="font-mono text-[10px] text-[#737373]">{tok.hex}</div>
+                            <div className="truncate font-mono text-[11px]">
+                              {tok.name}
+                            </div>
+                            <div className="font-mono text-[10px] text-[#909090]">
+                              {tok.hex}
+                            </div>
                           </div>
                         </div>
                       ))}
                     </div>
                   )}
-                </div>
+                </motion.div>
               </div>
 
-              {/* Right Property Inspector */}
-              <div className="hidden lg:flex lg:col-span-3 flex-col border-l border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#141415] p-3.5 text-xs">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#737373] dark:text-[#85858B]">
+              {/* Right Inspector */}
+              <div className="hidden lg:flex lg:col-span-3 flex-col border-l border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#0B0B0D] p-3.5 text-xs">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-[#666666]">
                   Inspector
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {[
                     ["Size", activeScene.dims],
                     ["Gap", activeScene.gap],
-                    ["Padding", activeScene.padding],
+                    ["Pad", activeScene.padding],
                     ["Radius", activeScene.radius],
                   ].map(([k, v]) => (
                     <div
                       key={k}
-                      className="rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] px-2.5 py-2"
+                      className="rounded-lg border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121214] px-2.5 py-2"
                     >
-                      <div className="text-[10px] text-[#737373] dark:text-[#85858B]">{k}</div>
+                      <div className="font-mono text-[10px] text-[#666666] dark:text-[#909090]">
+                        {k}
+                      </div>
                       <div className="mt-0.5 font-mono text-[11px] font-medium tabular-nums">
                         {v}
                       </div>
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-2.5">
-                  <div className="text-[10px] text-[#737373] dark:text-[#85858B]">Accent Fill</div>
+                <div className="mt-3 rounded-lg border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121214] p-2.5">
+                  <div className="font-mono text-[10px] text-[#666666] dark:text-[#909090]">
+                    Accent Token
+                  </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <span
-                      className="h-4 w-4 rounded border border-black/10"
+                      className="h-4 w-4 rounded border border-white/15"
                       style={{ backgroundColor: activeScene.accent }}
                     />
-                    <span className="font-mono text-[11px] uppercase">{activeScene.accent}</span>
+                    <span className="font-mono text-[11px] uppercase">
+                      {activeScene.accent}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -484,139 +491,200 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 3. Studio Teams Strip */}
-      <section className="border-b border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#111113] py-10">
-        <div className="mx-auto max-w-6xl px-5 sm:px-8">
-          <p className="text-center text-xs font-medium uppercase tracking-widest text-[#737373] dark:text-[#85858B]">
-            Crafted for modern product teams & design systems
-          </p>
-          <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 text-center">
-            {WORKFLOW_BRANDS.map((brand) => (
-              <div
-                key={brand}
-                className="flex h-10 items-center justify-center rounded-lg border border-transparent text-[14px] font-semibold tracking-tight text-[#737373] dark:text-[#85858B]"
+      {/* 2. Infinite Scrolling Studio Marquee */}
+      <section className="overflow-hidden border-b border-black/[0.08] dark:border-white/[0.08] bg-[#EFEFE4] dark:bg-[#0B0B0D] py-7">
+        <div className="relative flex overflow-hidden">
+          <motion.div
+            animate={{ x: ["0%", "-50%"] }}
+            transition={{ duration: 28, repeat: Infinity, ease: "linear" }}
+            className="flex shrink-0 items-center gap-12 pr-12"
+          >
+            {[...MARQUEE_NAMES, ...MARQUEE_NAMES].map((brand, idx) => (
+              <span
+                key={idx}
+                className="font-mono text-xs uppercase tracking-[0.2em] text-[#666666] dark:text-[#666666] whitespace-nowrap"
               >
                 {brand}
+              </span>
+            ))}
+          </motion.div>
+        </div>
+      </section>
+
+      {/* 3. Introducing Anchor Desktop (Direct Paper Desktop section cadence) */}
+      <section className="mx-auto max-w-[1200px] px-5 py-24 sm:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.25 }}
+          transition={{ duration: 0.5, ease: EASE }}
+          className="grid grid-cols-1 items-center gap-10 rounded-3xl border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#0D0D0F] p-8 sm:p-12 lg:grid-cols-12"
+        >
+          <div className="lg:col-span-6 space-y-5">
+            <div className="inline-flex items-center gap-2 font-mono text-xs text-[#679EEE]">
+              <Zap size={13} />
+              <span>Anchor Desktop · macOS &amp; Windows</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.1] text-[#181818] dark:text-white">
+              Introducing Anchor Desktop
+              <span className="block text-[#666666] dark:text-[#909090] mt-1">
+                a fully connected canvas, a whole new workflow
+              </span>
+            </h2>
+            <p className="text-[14px] leading-relaxed text-[#666666] dark:text-[#909090]">
+              Work seamlessly offline with native font access, hardware-accelerated zooming, dedicated shortcuts, and instant background syncing whenever you reconnect.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <Link
+                href="/learn"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#181818] dark:bg-white px-5 text-xs font-medium text-white dark:text-[#080808] hover:opacity-90 transition-opacity"
+              >
+                <Download size={14} />
+                <span>Download installers</span>
+              </Link>
+              <Link
+                href="/docs"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-black/10 dark:border-white/10 px-4 text-xs font-medium text-[#5B5B5B] dark:text-[#A8A8A8] hover:text-[#181818] dark:hover:text-white transition-colors"
+              >
+                <span>Read the docs</span>
+                <ArrowRight size={13} />
+              </Link>
+            </div>
+          </div>
+
+          {/* Interactive Shortcut Matrix Tile */}
+          <div className="lg:col-span-6 grid grid-cols-2 gap-3">
+            {[
+              { key: "⌘ / Ctrl + F", desc: "Search all workspace files" },
+              { key: "Space + Drag", desc: "Pan infinite canvas smoothly" },
+              { key: "⌘ / Ctrl + S", desc: "Save snapshot version" },
+              { key: "⌘ / Ctrl + \\", desc: "Toggle clean focus mode" },
+            ].map((item, i) => (
+              <motion.div
+                key={item.key}
+                whileHover={{ y: -3 }}
+                transition={{ duration: 0.18 }}
+                className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#141416] p-4"
+              >
+                <kbd className="inline-block rounded-md border border-black/10 dark:border-white/15 bg-white dark:bg-[#080808] px-2 py-1 font-mono text-[11px] text-[#181818] dark:text-[#81ADEC]">
+                  {item.key}
+                </kbd>
+                <p className="mt-3 text-xs text-[#666666] dark:text-[#909090]">
+                  {item.desc}
+                </p>
+              </motion.div>
+            ))}
+          </div>
+        </motion.div>
+      </section>
+
+      {/* 4. Tooling Grid (Motion Staggered Bento Cards) */}
+      <section className="border-t border-black/[0.08] dark:border-white/[0.08] py-24">
+        <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-wider text-[#679EEE]">
+                Tools &amp; Primitives
               </div>
+              <h2 className="mt-2 text-3xl font-medium tracking-[-0.03em] text-[#181818] dark:text-white">
+                Built on precision web standards
+              </h2>
+            </div>
+            <Link
+              href="/docs"
+              className="inline-flex items-center gap-1.5 font-mono text-xs text-[#679EEE] hover:underline"
+            >
+              <span>explore documentation</span>
+              <ArrowRight size={13} />
+            </Link>
+          </div>
+
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              {
+                title: "Vector Anchor Geometry",
+                desc: "Pixel-snapped Bezier curves, frames, and corner anchor constraints.",
+                Icon: PenTool,
+                tag: "Vectors",
+              },
+              {
+                title: "Auto-Layout Rules",
+                desc: "Responsive rows and stacks with fixed, hug, and fill sizing modes.",
+                Icon: LayoutGrid,
+                tag: "Layout",
+              },
+              {
+                title: "Tokens & Color Isolation",
+                desc: "Separate Paper Black UI chrome from exact artboard surface tokens.",
+                Icon: Palette,
+                tag: "Tokens",
+              },
+              {
+                title: "Version Snapshots",
+                desc: "Restore checkpoints per file up to 30 versions deep on Anchor Pro.",
+                Icon: History,
+                tag: "History",
+              },
+              {
+                title: "Reusable Components",
+                desc: "Keep spacing, typography, and radii consistent across artboards.",
+                Icon: Component,
+                tag: "Systems",
+              },
+              {
+                title: "Verified Cloud Sync",
+                desc: "Email OTP verification, Google OAuth, and CDN media storage.",
+                Icon: ShieldCheck,
+                tag: "Cloud",
+              },
+            ].map(({ title, desc, Icon, tag }, idx) => (
+              <motion.div
+                key={title}
+                initial={{ opacity: 0, y: 14 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={{ duration: 0.4, delay: idx * 0.05, ease: EASE }}
+                whileHover={{ y: -3 }}
+                className="group rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#101012] p-6 hover:border-[#679EEE]/50 transition-colors"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#181818] text-[#679EEE]">
+                    <Icon size={18} strokeWidth={1.6} />
+                  </div>
+                  <span className="font-mono text-[11px] text-[#666666] dark:text-[#666666] group-hover:text-[#679EEE] transition-colors">
+                    {tag}
+                  </span>
+                </div>
+                <h3 className="mt-5 text-[16px] font-medium tracking-tight text-[#181818] dark:text-white">
+                  {title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#666666] dark:text-[#909090]">
+                  {desc}
+                </p>
+              </motion.div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 4. Expressive & Precise Tool Grid (Figma Homepage bento inspiration) */}
-      <section id="tools" className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#10B981]">
-              Precision Toolset
-            </span>
-            <h2 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-[-0.02em]">
-              Powerfully expressive. Incredibly precise.
-            </h2>
-            <p className="mt-2 max-w-xl text-[14px] text-[#525252] dark:text-[#A1A1A6]">
-              Every vector node, layout rule, and design token built to eliminate busywork from ideation to ship.
-            </p>
-          </div>
-          <Link
-            href="/dashboard"
-            className={`inline-flex items-center gap-1.5 text-[13px] font-medium text-[#0070C9] dark:text-[#38A8FF] hover:underline`}
-          >
-            <span>Explore workspace</span>
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-
-        <div id="features" className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[
-            {
-              title: "Vector Anchor Geometry",
-              desc: "Snap Bezier curves, frames, and nested shapes onto pixel or percentage constraints.",
-              Icon: PenTool,
-              tag: "Snap 1px",
-              accent: "#10B981",
-            },
-            {
-              title: "Responsive Auto-Layout",
-              desc: "Stack rows and columns with hug, fill, and fixed sizing rules that adapt cleanly.",
-              Icon: LayoutGrid,
-              tag: "Flex Engine",
-              accent: "#0D99FF",
-            },
-            {
-              title: "Dual-Theme Token Modes",
-              desc: "Preview Light and Dark workspace chrome without altering underlying artboard fills.",
-              Icon: Palette,
-              tag: "Tokens",
-              accent: "#10B981",
-            },
-            {
-              title: "Component & Style Variants",
-              desc: "Author reusable surface cards and keep spacing, radii, and type scales consistent.",
-              Icon: Component,
-              tag: "Systems",
-              accent: "#0D99FF",
-            },
-            {
-              title: "Snapshot Version History",
-              desc: "Checkpoint milestones as you explore directions and restore any previous version.",
-              Icon: Zap,
-              tag: "Snapshots",
-              accent: "#10B981",
-            },
-            {
-              title: "Verified Cloud Security",
-              desc: "Email-verified accounts, one-time magic codes, and fast cloud persistence.",
-              Icon: ShieldCheck,
-              tag: "Verified Auth",
-              accent: "#0D99FF",
-            },
-          ].map(({ title, desc, Icon, tag, accent }) => (
-            <div
-              key={title}
-              className={`group rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-6 hover:border-[#D4D4D8] dark:hover:border-[#3F3F46] ${TRANSITION_CLS}`}
-            >
-              <div className="flex items-center justify-between">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#141415]"
-                  style={{ color: accent }}
-                >
-                  <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
-                </div>
-                <span className="rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#141415] px-2 py-0.5 font-mono text-[11px] text-[#737373] dark:text-[#85858B]">
-                  {tag}
-                </span>
-              </div>
-              <h3 className="mt-5 text-[16px] font-medium tracking-[-0.01em]">{title}</h3>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-[#525252] dark:text-[#A1A1A6]">
-                {desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 5. Design-to-Code Interactive Workflow Section (MagicPath split demo inspiration) */}
+      {/* 5. Live Design-to-Spec Split Workflow */}
       <section
         id="workflow"
-        className="border-y border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#111113] py-20"
+        className="border-t border-black/[0.08] dark:border-white/[0.08] bg-[#EFEFE4] dark:bg-[#0B0B0D] py-24"
       >
-        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
           <div className="mx-auto max-w-2xl text-center">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#0D99FF]">
-              Fluid Workflow
-            </span>
-            <h2 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-[-0.02em]">
-              Design becomes system.{" "}
-              <span className="text-[#10B981]">Ready to ship.</span>
+            <h2 className="text-3xl font-medium tracking-[-0.03em] text-[#181818] dark:text-white">
+              Nothing lost in translation
             </h2>
-            <p className="mt-2.5 text-[14px] text-[#525252] dark:text-[#A1A1A6]">
-              Inspect exact frame coordinates, token bindings, and CSS rules right beside your artboard.
+            <p className="mt-2.5 text-sm text-[#666666] dark:text-[#909090]">
+              Inspect exact coordinates, design tokens, and CSS declarations right beside your artboards.
             </p>
 
-            <div className="mt-6 inline-flex items-center gap-1 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#F4F4F5] dark:bg-[#19191B] p-1">
+            <div className="mt-6 inline-flex items-center gap-1 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#141416] p-1">
               {[
-                { id: "tokens", label: "Token Bindings", Icon: Palette },
-                { id: "spec", label: "CSS Spec Output", Icon: Code2 },
+                { id: "tokens", label: "Design Tokens", Icon: Palette },
+                { id: "spec", label: "CSS Output", Icon: Code2 },
               ].map(({ id, label, Icon }) => {
                 const active = splitTab === id;
                 return (
@@ -624,12 +692,12 @@ export default function LandingPage() {
                     key={id}
                     type="button"
                     onClick={() => setSplitTab(id)}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium ${TRANSITION_CLS} ${active
-                      ? "bg-white dark:bg-[#232325] text-[#171717] dark:text-[#EDEDED] shadow-2xs"
-                      : "text-[#737373] dark:text-[#85858B] hover:text-[#171717] dark:hover:text-[#EDEDED]"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${active
+                      ? "bg-[#181818] dark:bg-white text-white dark:text-[#080808]"
+                      : "text-[#666666] dark:text-[#909090] hover:text-[#181818] dark:hover:text-white"
                       }`}
                   >
-                    <Icon size={14} strokeWidth={1.6} />
+                    <Icon size={13} />
                     <span>{label}</span>
                   </button>
                 );
@@ -638,74 +706,62 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Left Artboard Card */}
-            <div className="flex flex-col justify-between rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] p-6">
-              <div className="flex items-center justify-between text-xs text-[#737373] dark:text-[#85858B]">
-                <span>Artboard · Profile Card</span>
-                <span className="font-mono">380 × 210</span>
+            <div className="flex flex-col justify-between rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121214] p-6">
+              <div className="flex items-center justify-between font-mono text-xs text-[#666666] dark:text-[#909090]">
+                <span>Card / Profile</span>
+                <span>380 × 210</span>
               </div>
-
-              <div className="my-6 rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] p-5 shadow-xs">
+              <div className="my-6 rounded-xl border border-black/[0.08] dark:border-white/[0.08] bg-[#FAFAFA] dark:bg-[#080808] p-5">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#10B981]/15 text-sm font-semibold text-[#10B981]">
-                    AK
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#679EEE]/20 font-mono text-xs font-semibold text-[#679EEE]">
+                    AN
                   </div>
                   <div>
-                    <div className="text-sm font-medium">Anchor Design Lead</div>
-                    <div className="text-xs text-[#737373] dark:text-[#85858B]">
-                      Core System · 24 components
+                    <div className="text-sm font-medium">Anchor System</div>
+                    <div className="font-mono text-xs text-[#666666] dark:text-[#909090]">
+                      24 components · synced
                     </div>
                   </div>
                 </div>
-                <div className="mt-4 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/10 px-2 py-1 text-[11px] font-medium text-[#10B981]">
-                    <Check size={12} /> Synced
+                <div className="mt-4 flex items-center gap-2 font-mono text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded bg-[#10B981]/15 px-2 py-1 text-[#10B981]">
+                    <Check size={11} /> Ready
                   </span>
-                  <span className="rounded-md border border-[#E4E4E7] dark:border-[#27272A] px-2 py-1 font-mono text-[11px] text-[#737373] dark:text-[#85858B]">
-                    radius: 12px
+                  <span className="rounded border border-black/10 dark:border-white/10 px-2 py-1 text-[#666666] dark:text-[#909090]">
+                    padding: 20px
                   </span>
                 </div>
               </div>
-
-              <div className="text-xs text-[#525252] dark:text-[#A1A1A6]">
-                Every change updates bound tokens and exported layout measurements automatically.
-              </div>
+              <p className="text-xs text-[#666666] dark:text-[#909090]">
+                Every style edit binds cleanly to workspace tokens.
+              </p>
             </div>
 
-            {/* Right Token / Code Panel */}
-            <div className="rounded-2xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#141415] p-6 text-[#EDEDED]">
-              <div className="flex items-center justify-between text-xs text-[#85858B]">
-                <span className="font-mono">
-                  {splitTab === "tokens" ? "anchor.tokens.json" : "ProfileCard.module.css"}
+            <div className="rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-[#141416] dark:bg-[#050506] p-6 text-[#FCFCF9]">
+              <div className="flex items-center justify-between font-mono text-xs text-[#909090]">
+                <span>
+                  {splitTab === "tokens" ? "anchor.tokens.json" : "Card.css"}
                 </span>
-                <span className="rounded bg-[#232325] px-2 py-0.5 font-mono text-[10px] text-[#10B981]">
-                  Live Spec
-                </span>
+                <span className="text-[#679EEE]">spec</span>
               </div>
-
-              <pre className="mt-4 overflow-x-auto font-mono text-xs leading-6 text-[#D4D4D8]">
+              <pre className="mt-4 overflow-x-auto font-mono text-xs leading-6 text-[#D7D7D6]">
                 {splitTab === "tokens"
                   ? `{
-  "surface": {
-    "canvas": "#FAFAFA",
-    "panel": "#FFFFFF",
-    "dark": "#141415"
-  },
-  "accent": {
-    "emerald": "#10B981",
-    "cobalt": "#0D99FF"
-  },
-  "spacing": { "gap": 16, "padding": 20 },
-  "radius": { "card": 12 }
+  "color.canvas": "#080808",
+  "color.paper": "#FCFCF9",
+  "color.accent.blue": "#679EEE",
+  "color.accent.mint": "#10B981",
+  "radius.card": "12px",
+  "spacing.panel": "20px"
 }`
-                  : `.profile-card {
+                  : `.anchor-card {
   display: flex;
   flex-direction: column;
   gap: 16px;
   padding: 20px;
   border-radius: 12px;
-  border: 1px solid var(--line-hairline);
-  background: var(--surface-panel);
+  background: var(--color-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }`}
               </pre>
             </div>
@@ -713,99 +769,61 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 6. FAQ Accordion */}
-      <section id="faq" className="mx-auto max-w-3xl px-5 py-20 sm:px-8">
-        <h2 className="text-center text-2xl sm:text-3xl font-semibold tracking-[-0.02em]">
-          Frequently asked questions
-        </h2>
-        <div className="mt-8 space-y-2.5">
-          {FAQS.map((item, idx) => {
-            const expanded = openFaq === idx;
-            return (
-              <div
-                key={item.q}
-                className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B]"
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(expanded ? -1 : idx)}
-                  aria-expanded={expanded}
-                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-[14px] font-medium"
-                >
-                  <span>{item.q}</span>
-                  <ChevronDown
-                    size={16}
-                    className={`shrink-0 text-[#737373] transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
-                  />
-                </button>
-                {expanded && (
-                  <div className="border-t border-[#E4E4E7] dark:border-[#27272A] px-5 py-3.5 text-[13px] leading-relaxed text-[#525252] dark:text-[#A1A1A6]">
-                    {item.a}
-                  </div>
-                )}
+      {/* 6. Editorial Trio (Paper Roadmap / What's New / Pro Plans) */}
+      <section
+        id="changelog"
+        className="border-t border-black/[0.08] dark:border-white/[0.08] py-20"
+      >
+        <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-5 px-5 sm:px-8 md:grid-cols-3">
+          {[
+            {
+              title: "Anchor Docs",
+              body: "Guides on vector paths, auto-layout sizing, design tokens, cloud sync, and keyboard shortcuts.",
+              cta: "read the docs →",
+              href: "/docs",
+            },
+            {
+              title: "What's new in Anchor",
+              body: "v2.4 adds pure Paper Black showcase styling, email OTP verification, Google sign-in, and desktop builds.",
+              cta: "shortcuts & downloads →",
+              href: "/learn",
+            },
+            {
+              title: "Collaboration is Free",
+              body: "Start free with unlimited viewers. Upgrade to Anchor Pro anytime via Whop for unlimited files & 30 versions.",
+              cta: "see pricing →",
+              href: "/pricing",
+            },
+          ].map((card, i) => (
+            <motion.div
+              key={card.title}
+              initial={{ opacity: 0, y: 12 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.25 }}
+              transition={{ duration: 0.4, delay: i * 0.06, ease: EASE }}
+              whileHover={{ y: -3 }}
+              className="flex flex-col justify-between rounded-2xl border border-black/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#101012] p-6 hover:border-[#679EEE]/50 transition-colors"
+            >
+              <div>
+                <h3 className="text-lg font-medium tracking-tight text-[#181818] dark:text-white">
+                  {card.title}
+                </h3>
+                <p className="mt-2.5 text-xs leading-relaxed text-[#666666] dark:text-[#909090]">
+                  {card.body}
+                </p>
               </div>
-            );
-          })}
+              <Link
+                href={card.href}
+                className="mt-6 inline-block font-mono text-xs text-[#2D6FCD] dark:text-[#81ADEC] hover:underline"
+              >
+                {card.cta}
+              </Link>
+            </motion.div>
+          ))}
         </div>
       </section>
 
-      {/* 7. Closing CTA Band (Linear Features CTA inspiration) */}
-      <section className="border-t border-[#E4E4E7] dark:border-[#27272A] bg-[#141415] text-[#EDEDED] py-16">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 sm:flex-row sm:items-center sm:px-8">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em]">
-              Plan in precision. Design the future.
-            </h2>
-            <p className="mt-1.5 text-[14px] text-[#A1A1A6]">
-              Create your verified Anchor studio in seconds or open your local workspace immediately.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Link
-              href="/login"
-              className={`inline-flex h-10 items-center rounded-lg border border-[#27272A] bg-[#19191B] px-4 text-[13px] font-medium text-[#EDEDED] hover:bg-[#232325] ${TRANSITION_CLS}`}
-            >
-              Sign in
-            </Link>
-            <Link
-              href={isSignedIn ? "/dashboard" : "/login?view=signup"}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#EDEDED] px-5 text-[13px] font-medium text-[#141415] hover:bg-white ${TRANSITION_CLS}`}
-            >
-              <span>{isSignedIn ? "Open workspace" : "Get started free"}</span>
-              <ArrowRight size={15} strokeWidth={1.7} />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* 8. Footer */}
-      <footer className="border-t border-[#27272A] bg-[#0D0D0E] text-[#A1A1A6] py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 sm:flex-row sm:items-center sm:px-8 text-xs">
-          <div className="flex items-center gap-2.5 text-[#EDEDED]">
-            <img
-              src="/brand-logo-dark.png"
-              alt="Anchor"
-              className="h-6 w-6 rounded-md border border-[#27272A] object-cover"
-            />
-            <span className="font-medium">Anchor</span>
-            <span className="text-[#737373]">· Vector & Layout Studio</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-6">
-            <Link href="/dashboard" className="hover:text-[#EDEDED]">
-              Recents
-            </Link>
-            <Link href="/files" className="hover:text-[#EDEDED]">
-              All Files
-            </Link>
-            <Link href="/learn" className="hover:text-[#EDEDED]">
-              Learn
-            </Link>
-            <Link href="/login" className="hover:text-[#EDEDED]">
-              Sign in
-            </Link>
-          </div>
-        </div>
-      </footer>
+      <MarketingFooter />
     </div>
   );
 }
