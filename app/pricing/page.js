@@ -90,22 +90,10 @@ export default function PricingPage() {
       <main className="relative w-full overflow-hidden">
         <DraftingRulers />
 
-        {/* Subtle 10px blueprint subgrid starting below plan cards, matching Paper /pricing */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 z-[1] hidden lg:block bg-[#A7C5F2]/25 dark:bg-[#141414]"
-          style={{ top: "680px", bottom: "0px" }}
-        >
-          <div className="absolute inset-0 paper-grid-10 opacity-85" />
-        </div>
-
-        <div className="relative z-10 pt-[61px] pb-24 lg:pb-36">
+        <div className="relative z-10 pt-[100px] lg:pt-[120px] pb-24 lg:pb-36">
           <div className="mx-auto w-full max-w-[1080px] min-[1360px]:max-w-[1321px] px-4 sm:px-7 min-[1360px]:px-0">
-            {/* Top spacer block matching Paper architectural rhythm */}
-            <div className="hidden md:block h-20 lg:h-28 border-x border-b border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]" />
-
             {/* 2-Column Editorial Hero Box */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 border-t md:border-t-0 border-x border-b border-[#D7D7D6] dark:border-[#222222]">
+            <div className="grid grid-cols-1 lg:grid-cols-2 border border-[#D7D7D6] dark:border-[#222222]">
               <div className="relative flex flex-col justify-between p-8 sm:p-12 lg:p-14 lg:min-h-[320px] border-b lg:border-b-0 lg:border-r border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]">
                 <VertexHandles />
                 <h1 className="text-[36px] sm:text-[44px] lg:text-[56px] font-light leading-[1.02] tracking-[-0.025em] text-[#010101] dark:text-[#EFEFE4]">

@@ -92,13 +92,13 @@ const ROADMAP_SECTIONS = [
 
 export default function RoadmapPage() {
   return (
-    <div className="relative min-h-dvh w-full overflow-x-clip bg-[#EFEFE4] text-[#010101] dark:bg-[#000000] dark:text-[#EFEFE4]">
+    <div className="relative min-h-dvh w-full overflow-x-clip bg-[#FCFCF9] text-[#010101] dark:bg-[#000000] dark:text-[#EFEFE4]">
       <MarketingHeader />
 
       <main className="relative w-full overflow-hidden">
         <DraftingRulers />
 
-        <div className="relative z-10 pt-[61px] pb-24 lg:pb-36">
+        <div className="relative z-10 pt-[100px] lg:pt-[120px] pb-24 lg:pb-36">
           <div className="mx-auto w-full max-w-[1080px] min-[1360px]:max-w-[1321px] px-4 sm:px-7 min-[1360px]:px-0">
             {/* Hero architectural box */}
             <div className="relative flex min-h-[240px] lg:min-h-[340px] flex-col justify-end gap-4 p-8 sm:p-12 lg:p-14 border border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000]">
