@@ -2831,11 +2831,9 @@ const triggerImmediateSave = async (fileId) => {
   if (s.saveStatus === "saving") return false;
   useEditorStore.setState({ saveStatus: "saving" });
   try {
-    let thumbnail = s.doc?.thumbnail || null;
     try {
       const snap = await captureCanvasThumbnail(s.doc, s.activePageId);
       if (snap) {
-        thumbnail = snap;
         s.doc.thumbnail = snap;
         s.doc.thumbnailVersion = THUMBNAIL_VERSION;
       }
@@ -2843,11 +2841,13 @@ const triggerImmediateSave = async (fileId) => {
       console.warn("canvas-tool: thumbnail snapshot skipped", snapErr);
     }
 
-    await Promise.all([
-      saveFile(fileId, s.doc),
-      saveVersions(fileId, s.versions),
-      thumbnail ? updateFileMeta(fileId, { thumbnail }) : Promise.resolve(),
-    ]);
+    const fileSaved = await saveFile(fileId, s.doc);
+    const versionsSaved = await saveVersions(fileId, s.versions);
+    if (fileSaved === false || versionsSaved === false) {
+      useEditorStore.setState({ saveStatus: "unsaved" });
+      useEditorStore.getState().showToast?.({ message: "Save failed — retrying shortly or try again" });
+      return false;
+    }
     // Only commit Cloudflare R2 media deletions once the document save succeeds
     // so reloading or discarding unsaved changes never breaks the saved document.
     flushSavedMediaToCloud(s.doc);

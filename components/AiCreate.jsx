@@ -97,10 +97,12 @@ let sharedState = {
   busyThinkingEndedAt: null,
   busyStreamText: "",
   busyActionCount: 0,
+  busyLayerCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
 };
 let activeRequestId = 0;
+let stoppedRequestId = 0;
 let activeAbortController = null;
 let autoDiscoveredOnce = false;
 const dbSyncedFiles = new Set();
@@ -298,6 +300,7 @@ const SERVER_SNAPSHOT = {
   busyThinkingEndedAt: null,
   busyStreamText: "",
   busyActionCount: 0,
+  busyLayerCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
 };
@@ -793,6 +796,7 @@ async function sendAiPrompt(
     busyThinkingEndedAt: null,
     busyStreamText: "",
     busyActionCount: 0,
+    busyLayerCount: 0,
     busyTargetedLayers: targetedLayers,
     historyExpanded: true,
     threadDrawerOpen: false,
@@ -854,8 +858,33 @@ async function sendAiPrompt(
       };
     });
 
-    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 210000) : null;
-    let res;
+    let timeoutReason = "";
+    let idleTimer = null;
+    const resetIdleTimer = () => {
+      if (!controller) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        timeoutReason = "Timed out waiting for response (150s without activity).";
+        try {
+          controller.abort();
+        } catch {
+          // ignore
+        }
+      }, 150000);
+    };
+    resetIdleTimer();
+    const maxTotalTimeout = controller
+      ? setTimeout(() => {
+          timeoutReason = "Generation exceeded maximum 8-minute streaming limit.";
+          try {
+            controller.abort();
+          } catch {
+            // ignore
+          }
+        }, 480000)
+      : null;
+
+    let res = null;
     let data = null;
     let streamedThinking = "";
     let streamedRawContent = "";
@@ -869,6 +898,106 @@ async function sendAiPrompt(
         .replace(/\{[\s\S]*"(?:operations|ops|actions|changes|edits|summary|nodes)"[\s\S]*$/i, "")
         .trim();
       return cleaned;
+    };
+
+    const resetBusyFields = () => ({
+      busy: false,
+      busyStartedAt: null,
+      busyStage: "",
+      busyThinking: "",
+      busyThinkingStartedAt: null,
+      busyThinkingEndedAt: null,
+      busyStreamText: "",
+      busyActionCount: 0,
+      busyLayerCount: 0,
+    });
+
+    const applyParsedAndBuildMessage = (
+      rawReply,
+      rawThinking,
+      rawThinkingMs,
+      meta = {},
+    ) => {
+      updateShared({ busyStage: "Applying updates to canvas…" });
+      const parsed = parseAiCanvasArtifacts(rawReply);
+      let appliedBadge = "";
+      let appliedCount = 0;
+
+      try {
+        if (parsed.canvasPayload) {
+          const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
+          if (resApply?.appliedCount > 0) {
+            appliedCount += resApply.appliedCount;
+            appliedBadge = resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`;
+          }
+        }
+        if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
+          const svgCount = insertSvgMarkupsIntoCanvas(parsed.svgMarkups, userMsg.text.slice(0, 36));
+          if (svgCount > 0) {
+            appliedCount += svgCount;
+            appliedBadge = appliedBadge
+              ? `${appliedBadge} + ${svgCount} SVG(s)`
+              : svgCount === 1
+                ? "Inserted SVG onto canvas"
+                : `Inserted ${svgCount} SVGs onto canvas`;
+          }
+        } else if (!appliedCount && parsed.htmlMarkup) {
+          const htmlCount = insertHtmlMarkupIntoCanvas(parsed.htmlMarkup, preferredIds);
+          if (htmlCount > 0) {
+            appliedCount += htmlCount;
+            appliedBadge = `Adopted HTML/CSS design onto canvas`;
+          }
+        }
+      } catch (applyErr) {
+        if (!appliedBadge && parsed.canvasPayload?.summary) {
+          appliedBadge = parsed.canvasPayload.summary;
+        }
+        console.warn("AI post-apply canvas warning:", applyErr);
+      }
+
+      const looksUnappliedClaim =
+        !parsed.canvasPayload &&
+        !parsed.svgMarkup &&
+        !parsed.htmlMarkup &&
+        (targetedLayers.length > 0 ||
+          /\b(i've|i have|styled|added|created|updated|changed|applied|built|designed)\b[\s\S]{0,80}\b(frame|section|card|pricing|button|node-\d+|layer|text|fill|color|svg|canvas)\b/i.test(
+            parsed.displayText || "",
+          ));
+
+      const finalThinking = String(rawThinking || "").trim();
+      return {
+        parsed,
+        appliedCount,
+        assistantMsg: {
+          id: `msg-${Date.now().toString(36)}-a`,
+          role: "assistant",
+          modelName: selectedModel.name,
+          modelKey: selectedModel.modelKey,
+          promptText: userMsg.text,
+          promptLayers: targetedLayers,
+          promptAttachments: userMsg.attachments,
+          text: parsed.displayText || appliedBadge || "Updated canvas.",
+          ...(finalThinking ? { thinking: finalThinking } : {}),
+          ...(rawThinkingMs != null ? { thinkingDurationMs: rawThinkingMs } : {}),
+          appliedBadge,
+          appliedCount,
+          undone: false,
+          jsonTruncated: Boolean(parsed.jsonTruncated || meta.partialRecovery),
+          partialRecovery: Boolean(meta.partialRecovery),
+          partialReason: meta.partialReason || "",
+          noCanvasChanges:
+            !meta.partialRecovery &&
+            (looksUnappliedClaim || (Boolean(parsed.canvasPayload) && appliedCount === 0)),
+          canvasPayload: parsed.canvasPayload || null,
+          svgMarkup: parsed.svgMarkup || null,
+          svgMarkups: parsed.svgMarkups || [],
+          htmlMarkup: parsed.htmlMarkup || null,
+          failoverUsed: Boolean(meta.failoverUsed),
+          keyAttemptsCount: meta.keyAttemptsCount || 1,
+          durationMs: Date.now() - startedAt,
+          createdAt: Date.now(),
+        },
+      };
     };
 
     try {
@@ -894,6 +1023,7 @@ async function sendAiPrompt(
       });
 
       if (activeRequestId !== reqId) return;
+      resetIdleTimer();
 
       const contentType = res.headers.get("content-type") || "";
       if (contentType.includes("text/event-stream") && res.body) {
@@ -932,13 +1062,15 @@ async function sendAiPrompt(
             streamedRawContent += evt.delta;
             const visibleProse = extractLiveVisibleProse(streamedRawContent);
             const actionCount = (streamedRawContent.match(/"action"\s*:/g) || []).length;
+            const layerCount = (streamedRawContent.match(/"type"\s*:\s*"(?:frame|rect|ellipse|text|image|svg|shader|group|path)"/g) || []).length;
             updateShared({
               ...(thinkingEndedAt ? { busyThinkingEndedAt: thinkingEndedAt } : {}),
               busyStreamText: visibleProse,
               busyActionCount: actionCount,
+              busyLayerCount: layerCount,
               busyStage:
                 actionCount > 0
-                  ? `Drafting ${actionCount} canvas change${actionCount === 1 ? "" : "s"}…`
+                  ? `Drafting ${actionCount} op${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` · ${layerCount} layers` : ""}…`
                   : "Writing response…",
             });
           } else if (evt.type === "done" || evt.type === "error") {
@@ -950,6 +1082,7 @@ async function sendAiPrompt(
           const { value, done } = await reader.read();
           if (done) break;
           if (activeRequestId !== reqId) break;
+          resetIdleTimer();
           sseBuffer += decoder.decode(value, { stream: true });
           let nl = sseBuffer.indexOf("\n");
           while (nl !== -1) {
@@ -964,10 +1097,12 @@ async function sendAiPrompt(
         data = await res.json().catch(() => null);
       }
     } finally {
-      if (fetchTimeout) clearTimeout(fetchTimeout);
+      if (idleTimer) clearTimeout(idleTimer);
+      if (maxTotalTimeout) clearTimeout(maxTotalTimeout);
       if (activeAbortController === controller) activeAbortController = null;
     }
 
+    if (stoppedRequestId === reqId) return;
     if (activeRequestId !== reqId) return;
 
     const durationMs = Date.now() - startedAt;
@@ -999,8 +1134,28 @@ async function sendAiPrompt(
       });
     }
 
-    if (!res.ok || !data?.ok) {
-      const errMsg = data?.error || `Request failed (${res.status})`;
+    if (!data && streamedRawContent.trim()) {
+      const recovered = applyParsedAndBuildMessage(
+        streamedRawContent,
+        streamedThinking,
+        thinkingStartedAt ? (thinkingEndedAt || Date.now()) - thinkingStartedAt : null,
+        {
+          partialRecovery: true,
+          partialReason: "Stream ended before completion — recovered partial changes.",
+        },
+      );
+      const curMsgs =
+        (sharedState.threads || []).find((t) => t.id === threadId)?.messages ||
+        sharedState.messages ||
+        [];
+      const finalMsgs = [...curMsgs, recovered.assistantMsg];
+      updateShared({ ...resetBusyFields(), messages: finalMsgs });
+      persistActiveThread(finalMsgs, null, threadId);
+      return;
+    }
+
+    if (!res?.ok || !data?.ok) {
+      const errMsg = data?.error || (res ? `Request failed (${res.status})` : "Stream interrupted without response.");
       const failMsg = {
         id: `msg-${Date.now().toString(36)}-e`,
         role: "assistant",
@@ -1010,6 +1165,7 @@ async function sendAiPrompt(
         promptText: userMsg.text,
         promptLayers: targetedLayers,
         promptAttachments: userMsg.attachments,
+        ...(streamedThinking ? { thinking: streamedThinking } : {}),
         text: errMsg,
         keyAttempts: data?.keyAttempts || [],
         durationMs,
@@ -1021,64 +1177,9 @@ async function sendAiPrompt(
         [];
       const updated = [...curMsgs, failMsg];
       persistActiveThread(updated, null, threadId);
-      updateShared({
-        busy: false,
-        busyStartedAt: null,
-        busyStage: "",
-        busyThinking: "",
-        busyThinkingStartedAt: null,
-        busyThinkingEndedAt: null,
-        busyStreamText: "",
-        busyActionCount: 0,
-      });
+      updateShared(resetBusyFields());
       return;
     }
-
-    updateShared({ busyStage: "Applying updates to canvas…" });
-    const parsed = parseAiCanvasArtifacts(data.reply);
-    let appliedBadge = "";
-    let appliedCount = 0;
-
-    try {
-      if (parsed.canvasPayload) {
-        const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
-        if (resApply?.appliedCount > 0) {
-          appliedCount += resApply.appliedCount;
-          appliedBadge = resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`;
-        }
-      }
-      if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
-        const svgCount = insertSvgMarkupsIntoCanvas(parsed.svgMarkups, userMsg.text.slice(0, 36));
-        if (svgCount > 0) {
-          appliedCount += svgCount;
-          appliedBadge = appliedBadge
-            ? `${appliedBadge} + ${svgCount} SVG(s)`
-            : svgCount === 1
-              ? "Inserted SVG onto canvas"
-              : `Inserted ${svgCount} SVGs onto canvas`;
-        }
-      } else if (!appliedCount && parsed.htmlMarkup) {
-        const htmlCount = insertHtmlMarkupIntoCanvas(parsed.htmlMarkup, preferredIds);
-        if (htmlCount > 0) {
-          appliedCount += htmlCount;
-          appliedBadge = `Adopted HTML/CSS design onto canvas`;
-        }
-      }
-    } catch (applyErr) {
-      if (!appliedBadge && parsed.canvasPayload?.summary) {
-        appliedBadge = parsed.canvasPayload.summary;
-      }
-      console.warn("AI post-apply canvas warning:", applyErr);
-    }
-
-    const looksUnappliedClaim =
-      !parsed.canvasPayload &&
-      !parsed.svgMarkup &&
-      !parsed.htmlMarkup &&
-      (targetedLayers.length > 0 ||
-        /\b(i've|i have|styled|added|created|updated|changed|applied|built|designed)\b[\s\S]{0,80}\b(frame|section|card|pricing|button|node-\d+|layer|text|fill|color|svg|canvas)\b/i.test(
-          parsed.displayText || "",
-        ));
 
     const finalThinking = String(data.thinking || streamedThinking || "").trim();
     const finalThinkingDurationMs =
@@ -1088,30 +1189,15 @@ async function sendAiPrompt(
           ? (thinkingEndedAt || Date.now()) - thinkingStartedAt
           : null;
 
-    const assistantMsg = {
-      id: `msg-${Date.now().toString(36)}-a`,
-      role: "assistant",
-      modelName: selectedModel.name,
-      modelKey: selectedModel.modelKey,
-      promptText: userMsg.text,
-      promptLayers: targetedLayers,
-      promptAttachments: userMsg.attachments,
-      text: parsed.displayText || appliedBadge || "Updated canvas.",
-      ...(finalThinking ? { thinking: finalThinking } : {}),
-      ...(finalThinkingDurationMs != null ? { thinkingDurationMs: finalThinkingDurationMs } : {}),
-      appliedBadge,
-      appliedCount,
-      undone: false,
-      noCanvasChanges: looksUnappliedClaim || (Boolean(parsed.canvasPayload) && appliedCount === 0),
-      canvasPayload: parsed.canvasPayload || null,
-      svgMarkup: parsed.svgMarkup || null,
-      svgMarkups: parsed.svgMarkups || [],
-      htmlMarkup: parsed.htmlMarkup || null,
-      failoverUsed: Boolean(data.failoverUsed),
-      keyAttemptsCount: Array.isArray(data.keyAttempts) ? data.keyAttempts.length : 1,
-      durationMs,
-      createdAt: Date.now(),
-    };
+    const { assistantMsg } = applyParsedAndBuildMessage(
+      data.reply,
+      finalThinking,
+      finalThinkingDurationMs,
+      {
+        failoverUsed: Boolean(data.failoverUsed),
+        keyAttemptsCount: Array.isArray(data.keyAttempts) ? data.keyAttempts.length : 1,
+      },
+    );
 
     const curMsgs =
       (sharedState.threads || []).find((t) => t.id === threadId)?.messages ||
@@ -1120,19 +1206,12 @@ async function sendAiPrompt(
     const finalMsgs = [...curMsgs, assistantMsg];
     const aiTitle = data?.suggestedTitle?.trim() || null;
     updateShared({
-      busy: false,
-      busyStartedAt: null,
-      busyStage: "",
-      busyThinking: "",
-      busyThinkingStartedAt: null,
-      busyThinkingEndedAt: null,
-      busyStreamText: "",
-      busyActionCount: 0,
+      ...resetBusyFields(),
       messages: finalMsgs,
     });
     persistActiveThread(finalMsgs, aiTitle, threadId);
   } catch (err) {
-    if (activeRequestId !== reqId || err?.name === "AbortError") {
+    if (stoppedRequestId === reqId || activeRequestId !== reqId) {
       updateShared({
         busy: false,
         busyStartedAt: null,
@@ -1142,9 +1221,14 @@ async function sendAiPrompt(
         busyThinkingEndedAt: null,
         busyStreamText: "",
         busyActionCount: 0,
+        busyLayerCount: 0,
       });
       return;
     }
+    const errText =
+      err?.name === "AbortError"
+        ? timeoutReason || "Request timed out before AI finished responding."
+        : err?.message || "Network error sending message.";
     const errMsg = {
       id: `msg-${Date.now().toString(36)}-e`,
       role: "assistant",
@@ -1154,7 +1238,7 @@ async function sendAiPrompt(
       promptText: userMsg.text,
       promptLayers: targetedLayers,
       promptAttachments: userMsg.attachments,
-      text: err?.message || "Network error sending message.",
+      text: errText,
       durationMs: Date.now() - startedAt,
       createdAt: Date.now(),
     };
@@ -1173,6 +1257,7 @@ async function sendAiPrompt(
       busyThinkingEndedAt: null,
       busyStreamText: "",
       busyActionCount: 0,
+      busyLayerCount: 0,
     });
   } finally {
     clearTimeout(stageTimer);
@@ -1180,6 +1265,7 @@ async function sendAiPrompt(
 }
 
 function stopAiPrompt() {
+  stoppedRequestId = activeRequestId;
   activeRequestId += 1;
   if (activeAbortController) {
     try {
@@ -1198,6 +1284,7 @@ function stopAiPrompt() {
     busyThinkingEndedAt: null,
     busyStreamText: "",
     busyActionCount: 0,
+    busyLayerCount: 0,
   });
 }
 
@@ -1420,6 +1507,7 @@ function ThinkingAccordion({
   thinkingStartedAt = null,
   thinkingEndedAt = null,
   actionCount = 0,
+  layerCount = 0,
   targetedLayers = [],
 }) {
   const [manualOpen, setManualOpen] = useState(null);
@@ -1446,7 +1534,7 @@ function ThinkingAccordion({
     if (isStreaming && open && scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = scrollBodyRef.current.scrollHeight;
     }
-  }, [thinking, stage, actionCount, isStreaming, open]);
+  }, [thinking, stage, actionCount, layerCount, isStreaming, open]);
 
   const savedDurationLabel =
     typeof durationMs === "number" && durationMs > 0
@@ -1455,7 +1543,7 @@ function ThinkingAccordion({
 
   const headerTitle = isStreaming
     ? actionCount > 0
-      ? `Preparing ${actionCount} canvas change${actionCount === 1 ? "" : "s"}…`
+      ? `Preparing ${actionCount} change${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` (${layerCount} layers)` : ""}…`
       : thinking
         ? "Thinking…"
         : stage || "Thinking…"
@@ -1525,7 +1613,8 @@ function ThinkingAccordion({
             <div className="pt-1 flex items-center gap-1.5 text-[10.5px] text-emerald-600 dark:text-emerald-400 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
               <span>
-                Streaming {actionCount} canvas operation{actionCount === 1 ? "" : "s"}…
+                Streaming {actionCount} operation{actionCount === 1 ? "" : "s"}
+                {layerCount > 0 ? ` · ${layerCount} layer${layerCount === 1 ? "" : "s"} built so far` : ""}…
               </span>
             </div>
           )}
@@ -1544,6 +1633,7 @@ function WorkingStatusBubble({
   thinkingEndedAt = null,
   streamText = "",
   actionCount = 0,
+  layerCount = 0,
   targetedLayers = [],
 }) {
   const [elapsedSec, setElapsedSec] = useState("0.0s");
@@ -1582,6 +1672,7 @@ function WorkingStatusBubble({
         thinkingStartedAt={thinkingStartedAt}
         thinkingEndedAt={thinkingEndedAt}
         actionCount={actionCount}
+        layerCount={layerCount}
         targetedLayers={targetedLayers}
       />
 
@@ -1605,6 +1696,7 @@ function ChatMessageList({
   busyThinkingEndedAt = null,
   busyStreamText = "",
   busyActionCount = 0,
+  busyLayerCount = 0,
   busyTargetedLayers = [],
   settings = null,
   onReapplyCanvas,
@@ -1879,6 +1971,32 @@ function ChatMessageList({
               </div>
             )}
 
+            {(m.jsonTruncated || m.partialRecovery) && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle size={12} className="text-amber-500 shrink-0" />
+                  <span className="text-[11px] text-[var(--text-2)] truncate">
+                    {m.partialReason || "Response hit output limit before finishing all sections."}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendAiPrompt(
+                      "Continue and build only the remaining missing sections inside the selected frame using real images from pageImages.",
+                      null,
+                      m.promptLayers,
+                      [],
+                    )
+                  }
+                  className="inline-flex items-center gap-1 h-6 px-2 rounded text-[10.5px] font-medium border border-[var(--line)] bg-[var(--surface-content)] hover:bg-[var(--surface-hover)] text-[var(--text-1)] shrink-0 cursor-pointer"
+                >
+                  <ArrowRight size={10} />
+                  <span>Continue</span>
+                </button>
+              </div>
+            )}
+
             {m.noCanvasChanges && !m.appliedBadge && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1949,6 +2067,7 @@ function ChatMessageList({
           thinkingEndedAt={busyThinkingEndedAt}
           streamText={busyStreamText}
           actionCount={busyActionCount}
+          layerCount={busyLayerCount}
           targetedLayers={busyTargetedLayers}
         />
       )}
@@ -2264,6 +2383,7 @@ export function AiChatFloating() {
     busyThinkingEndedAt,
     busyStreamText,
     busyActionCount,
+    busyLayerCount,
     busyTargetedLayers,
     historyExpanded,
   } = useSharedAiState();
@@ -2398,6 +2518,7 @@ export function AiChatFloating() {
                   busyThinkingEndedAt={busyThinkingEndedAt}
                   busyStreamText={busyStreamText}
                   busyActionCount={busyActionCount}
+                  busyLayerCount={busyLayerCount}
                   busyTargetedLayers={busyTargetedLayers}
                   settings={activeSettings}
                   onReapplyCanvas={applyPayloadToLiveCanvas}
@@ -2652,6 +2773,7 @@ export function AiChatSidebar() {
     busyThinkingEndedAt,
     busyStreamText,
     busyActionCount,
+    busyLayerCount,
     busyTargetedLayers,
   } = useSharedAiState();
   const fileInputRef = useRef(null);
@@ -2859,6 +2981,7 @@ export function AiChatSidebar() {
               busyThinkingEndedAt={busyThinkingEndedAt}
               busyStreamText={busyStreamText}
               busyActionCount={busyActionCount}
+              busyLayerCount={busyLayerCount}
               busyTargetedLayers={busyTargetedLayers}
               settings={activeSettings}
               onReapplyCanvas={applyPayloadToLiveCanvas}

@@ -94,7 +94,7 @@ export async function PUT(request, { params }) {
     }
 
     const existingRaw = await d1First(
-      "SELECT * FROM files WHERE id = ? LIMIT 1",
+      "SELECT id, owner_id, title, share, archived, swatch, created_at, updated_at FROM files WHERE id = ? LIMIT 1",
       [id],
     );
     const existing = hydrateRow(existingRaw);

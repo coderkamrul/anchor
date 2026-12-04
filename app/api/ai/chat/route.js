@@ -150,6 +150,12 @@ function postStreamNode(
             nlIdx = buffer.indexOf("\n");
           }
         });
+        res.on("error", (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
         res.on("end", () => {
           if (buffer.trim()) handleLine(buffer);
           if (!settled) {
@@ -161,7 +167,14 @@ function postStreamNode(
     );
 
     const onAbort = () => {
-      req.destroy(new Error("Request aborted"));
+      if (settled) return;
+      settled = true;
+      try {
+        req.destroy();
+      } catch {
+        // ignore socket destroy error
+      }
+      resolve({ ok: false, aborted: true, status: 499, error: "Request aborted by client" });
     };
     if (signal) {
       if (signal.aborted) {
@@ -172,7 +185,14 @@ function postStreamNode(
     }
 
     req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error(`AI provider timed out after ${Math.round(timeoutMs / 1000)}s`));
+      if (settled) return;
+      settled = true;
+      try {
+        req.destroy();
+      } catch {
+        // ignore
+      }
+      reject(new Error(`AI provider timed out after ${Math.round(timeoutMs / 1000)}s`));
     });
     req.on("error", (err) => {
       if (!settled) {
@@ -343,7 +363,8 @@ function buildSystemPrompt(canvasContext) {
     '- Filters & Glassmorphism Blur: `"filters": { "blur": 0, "brightness": 100, "contrast": 100, "saturate": 100 }`, `"backdropFilters": { "blur": 16, "saturate": 160 }`, `"blendMode": "normal"|"multiply"|"screen"|"overlay"`, `"opacity": 0.95`.',
     "",
     "- If the user asks ONLY for a standalone vector icon or SVG artwork, you may output a ```svg ... ``` block containing valid `<svg viewBox=\"...\">...</svg>` markup.",
-    "- `canvasContext.selection` includes the COMPLETE selected frame subtree (all nested children/layers, full `style` including fills/borders/outline/shadows/innerShadows/filters/backdropFilters/blendMode/opacity/radius, `layout`, `constraints`, `rawStyle`, `text`, `svg`, and `image` dimensions). Target exact `id`s via `patch_node`/`delete_node`/`move_node` or insert children via `create_node` with `parentId` (`\"selection\"` or exact frame ID, plus optional `beforeId`/`afterId`/`index`/`placement`).",
+    "- `canvasContext.selection` includes the COMPLETE selected frame subtree, and `canvasContext.pageImages` lists real image assets/URLs from ALL frames on the active page (including `assetId`, `url`, `naturalWidth`, `naturalHeight`). Whenever building or populating sections, ALWAYS reuse existing real images from `canvasContext.pageImages` or `canvasContext.selection` (via `image: { url, assetId, fit }`) instead of empty colored boxes or fake placeholders.",
+    "- CRITICAL COMPLETENESS & SPEED RULE: For multi-section pages, emit **separate per-section `create_node` operations** (`operations: [heroOp, spotlightOp, curatedOp, gridOp, footerOp]`) instead of one gigantic nested `replace_node`! Never emit empty placeholder containers (`Frame 320`), never exceed ~180 layers in one reply, and NEVER claim in prose or `summary` that you built sections that were not actually emitted in `operations`.",
     "- Format the json-canvas JSON on compact minimal lines (single-line or no excessive indentation/zero fields) so large multi-section designs finish quickly and close with ```.",
     "- Always include a short 1-2 sentence explanation outside the ```json-canvas``` fence.",
     "",
@@ -614,7 +635,7 @@ async function callAnthropic({
       },
       {
         model,
-        max_tokens: 4096,
+        max_tokens: 16384,
         system: systemPrompt,
         messages: formattedMessages,
         stream: true,
@@ -659,7 +680,7 @@ async function callAnthropic({
     },
     {
       model,
-      max_tokens: 4096,
+      max_tokens: 16384,
       system: systemPrompt,
       messages: formattedMessages,
     },
@@ -752,13 +773,13 @@ async function callGemini({
       model,
     )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
 
-    const runStream = async (withThoughts) => {
+    const runStream = async (withThoughts, maxTokens = 65536) => {
       thinking = "";
       reply = "";
       const parser = createThinkTagParser(emitThinking, emitContent);
       const generationConfig = {
         temperature: 0.4,
-        maxOutputTokens: 16384,
+        maxOutputTokens: maxTokens,
         ...(withThoughts ? { thinkingConfig: { includeThoughts: true } } : {}),
       };
       const res = await postStreamNode(
@@ -789,14 +810,14 @@ async function callGemini({
       return res;
     };
 
-    let res = await runStream(supportsThoughts);
-    if (
-      !res.ok &&
-      supportsThoughts &&
-      res.status === 400 &&
-      /thinking/i.test(res.data?.error?.message || res.data?.message || res.rawText || "")
-    ) {
-      res = await runStream(false);
+    let res = await runStream(supportsThoughts, 65536);
+    if (!res.ok && res.status === 400) {
+      const errTxt = res.data?.error?.message || res.data?.message || res.rawText || "";
+      const badThinking = supportsThoughts && /thinking/i.test(errTxt);
+      const badMaxTokens = /maxOutputTokens|max_output_tokens|token limit|exceeds/i.test(errTxt);
+      if (badThinking || badMaxTokens) {
+        res = await runStream(badThinking ? false : supportsThoughts, badMaxTokens ? 16384 : 65536);
+      }
     }
 
     if (!res.ok) {
@@ -821,7 +842,7 @@ async function callGemini({
       contents,
       generationConfig: {
         temperature: 0.4,
-        maxOutputTokens: 16384,
+        maxOutputTokens: 65536,
         ...(supportsThoughts ? { thinkingConfig: { includeThoughts: true } } : {}),
       },
     },
@@ -1033,7 +1054,7 @@ export async function POST(request) {
             systemPrompt,
             messages: validMessages,
             attachments,
-            timeoutMs: 180000,
+            timeoutMs: 360000,
             stream: Boolean(emit),
             signal: request.signal,
             onThinkingDelta: emit
