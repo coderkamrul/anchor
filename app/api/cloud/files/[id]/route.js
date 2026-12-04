@@ -2,9 +2,16 @@ import { NextResponse } from "next/server";
 import {
   d1First,
   d1Query,
+  deleteManyFromR2,
+  deletePrefixFromR2,
+  getR2MediaFolder,
   getSessionUser,
   isD1Configured,
+  isR2Configured,
+  r2KeyFromUrl,
+  safeR2Segment,
 } from "@/lib/cloudflare-server";
+import { collectMediaUrlsFromDoc } from "@/lib/doc-assets";
 import { docToRow, rowToDoc, rowToMeta } from "@/lib/rows";
 
 export const runtime = "nodejs";
@@ -208,7 +215,7 @@ export async function DELETE(_request, { params }) {
 
     const { id } = await params;
     const existingRaw = await d1First(
-      "SELECT owner_id FROM files WHERE id = ? LIMIT 1",
+      "SELECT owner_id, doc FROM files WHERE id = ? LIMIT 1",
       [id],
     );
     if (!existingRaw) {
@@ -222,6 +229,34 @@ export async function DELETE(_request, { params }) {
       id,
       user.id,
     ]);
+
+    if (isR2Configured()) {
+      try {
+        const ownerSeg = safeR2Segment(user.id, "user");
+        const projectSeg = safeR2Segment(id, "default");
+        const mediaRoot = getR2MediaFolder();
+        await deletePrefixFromR2(`${mediaRoot}/${ownerSeg}/${projectSeg}/`);
+
+        const parsedDoc = parseJson(existingRaw.doc, null);
+        if (parsedDoc) {
+          const urls = collectMediaUrlsFromDoc(parsedDoc);
+          const legacyKeys = urls
+            .map((u) => r2KeyFromUrl(u))
+            .filter(
+              (k) =>
+                k &&
+                (k.startsWith(`assets/${ownerSeg}/`) ||
+                  k.startsWith(`${mediaRoot}/${ownerSeg}/`)),
+            );
+          if (legacyKeys.length > 0) {
+            await deleteManyFromR2(legacyKeys);
+          }
+        }
+      } catch (r2Err) {
+        console.error("canvas-tool: R2 cleanup on file delete failed", r2Err);
+      }
+    }
+
     return NextResponse.json({ ok: true, deleted: id });
   } catch (err) {
     console.error("canvas-tool: D1 deleteFile failed", err);

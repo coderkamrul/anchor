@@ -578,7 +578,10 @@ export default function Viewport() {
           const parsedFromHtml = await convertSnapshotToCanvasNodes(html, {
             measure: true,
             exactLayout: true,
-            resolveImage: resolveRemoteImageSrc,
+            resolveImage: (src) =>
+              resolveRemoteImageSrc(src, {
+                projectId: st.fileId || st.doc?.id,
+              }),
           });
           if (parsedFromHtml && parsedFromHtml.rootIds?.length) {
             htmlPayload = parsedFromHtml;
@@ -1480,7 +1483,9 @@ export default function Viewport() {
         }
       }
 
-      const asset = await fileToAsset(file);
+      const asset = await fileToAsset(file, {
+        projectId: st.fileId || st.doc?.id,
+      });
       st.addAsset(asset);
       const { w, h } = capSize(asset.width, asset.height, MAX_PLACED_EDGE);
 

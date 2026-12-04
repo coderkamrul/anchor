@@ -909,7 +909,8 @@ function FillLayerItem({
     e.target.value = "";
     if (!file) return;
     try {
-      const asset = await fileToAsset(file);
+      const { fileId, doc } = useEditorStore.getState();
+      const asset = await fileToAsset(file, { projectId: fileId || doc?.id });
       addAsset(asset);
       setImgDims({ w: asset.width, h: asset.height });
       onUpdate({
@@ -1719,7 +1720,8 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
     e.target.value = "";
     if (!file) return;
     try {
-      const asset = await fileToAsset(file);
+      const { fileId, doc } = useEditorStore.getState();
+      const asset = await fileToAsset(file, { projectId: fileId || doc?.id });
       addAsset(asset);
       setImgDims({ w: asset.width, h: asset.height });
       const nextImage = {
