@@ -45,6 +45,7 @@ import {
   resolveNumeric,
 } from "@/lib/flex";
 import { useEditorStore } from "@/lib/store";
+import { probeImageIntrinsicSize } from "@/lib/ai-canvas";
 import { toReactStyleKey } from "@/lib/snapshot-import";
 import { gridContainerStyle, gridChildStyle } from "@/lib/grid";
 
@@ -2028,6 +2029,9 @@ export default function CanvasNode({
       || (node.video?.url || node.style?.fill?.url || undefined);
     const fit = imgFill?.fit || node.image?.fit || node.style?.fill?.fit || "cover";
     const isVideoFile = url && (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url) || node.type === "video");
+    if (url && !isVideoFile && !node.image?.naturalWidth) {
+      probeImageIntrinsicSize(url, node.id);
+    }
 
     if (isVideoFile) {
       body = (

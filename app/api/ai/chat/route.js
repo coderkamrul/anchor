@@ -73,6 +73,209 @@ function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 1800
   });
 }
 
+/**
+ * Stream an SSE JSON POST via Node http/https, returning provider response status
+ * on HTTP failure before closing, or invoking `onEvent` per parsed JSON frame.
+ */
+function postStreamNode(
+  urlString,
+  headers = {},
+  payloadObj = {},
+  { timeoutMs = 180000, onEvent, signal = null } = {},
+) {
+  return new Promise((resolve, reject) => {
+    const bodyStr = JSON.stringify(payloadObj);
+    const bodyBuf = Buffer.from(bodyStr, "utf8");
+    const parsedUrl = new URL(urlString);
+    const transport = parsedUrl.protocol === "http:" ? http : https;
+    let settled = false;
+
+    const req = transport.request(
+      {
+        protocol: parsedUrl.protocol,
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port || undefined,
+        path: `${parsedUrl.pathname}${parsedUrl.search}`,
+        method: "POST",
+        headers: {
+          ...headers,
+          Accept: "text/event-stream",
+          "Content-Length": bodyBuf.length,
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode || 500;
+        const ok = statusCode >= 200 && statusCode < 300;
+        if (!ok) {
+          const errChunks = [];
+          res.on("data", (c) => errChunks.push(c));
+          res.on("end", () => {
+            const rawText = Buffer.concat(errChunks).toString("utf8");
+            let data = null;
+            try {
+              data = rawText ? JSON.parse(rawText) : null;
+            } catch {
+              data = null;
+            }
+            if (!settled) {
+              settled = true;
+              resolve({ ok: false, status: statusCode, data, rawText });
+            }
+          });
+          return;
+        }
+
+        res.setEncoding("utf8");
+        let buffer = "";
+        const handleLine = (line) => {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith("data:")) return;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr || jsonStr === "[DONE]") return;
+          try {
+            const parsed = JSON.parse(jsonStr);
+            if (onEvent) onEvent(parsed);
+          } catch {
+            // ignore keepalive / non-JSON comment chunks
+          }
+        };
+
+        res.on("data", (chunk) => {
+          buffer += chunk;
+          let nlIdx = buffer.indexOf("\n");
+          while (nlIdx !== -1) {
+            const line = buffer.slice(0, nlIdx);
+            buffer = buffer.slice(nlIdx + 1);
+            handleLine(line);
+            nlIdx = buffer.indexOf("\n");
+          }
+        });
+        res.on("end", () => {
+          if (buffer.trim()) handleLine(buffer);
+          if (!settled) {
+            settled = true;
+            resolve({ ok: true, status: statusCode });
+          }
+        });
+      },
+    );
+
+    const onAbort = () => {
+      req.destroy(new Error("Request aborted"));
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`AI provider timed out after ${Math.round(timeoutMs / 1000)}s`));
+    });
+    req.on("error", (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    req.on("close", () => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+    });
+    req.write(bodyBuf);
+    req.end();
+  });
+}
+
+/**
+ * Stateful splitter for inline `<think>...</think>` or `<thought>...</thought>` tags
+ * in streamed or non-streamed text chunks so reasoning is routed to `onThinking`
+ * without leaking tags into the visible reply.
+ */
+function createThinkTagParser(onThinking, onContent) {
+  let mode = "content";
+  let carry = "";
+  const OPEN_TAGS = ["<think>", "<thought>"];
+  const CLOSE_TAGS = ["</think>", "</thought>"];
+
+  const matchTagPrefixTail = (str, tags) => {
+    const lower = str.toLowerCase();
+    let maxKeep = 0;
+    for (const tag of tags) {
+      for (let len = Math.min(tag.length - 1, lower.length); len >= 1; len -= 1) {
+        if (lower.endsWith(tag.slice(0, len))) {
+          if (len > maxKeep) maxKeep = len;
+          break;
+        }
+      }
+    }
+    return maxKeep;
+  };
+
+  return {
+    push(chunk) {
+      if (!chunk) return;
+      carry += chunk;
+      while (carry.length > 0) {
+        const lower = carry.toLowerCase();
+        if (mode === "content") {
+          let bestIdx = -1;
+          let matchedLen = 0;
+          for (const tag of OPEN_TAGS) {
+            const idx = lower.indexOf(tag);
+            if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+              bestIdx = idx;
+              matchedLen = tag.length;
+            }
+          }
+          if (bestIdx !== -1) {
+            if (bestIdx > 0 && onContent) onContent(carry.slice(0, bestIdx));
+            carry = carry.slice(bestIdx + matchedLen);
+            mode = "thinking";
+            continue;
+          }
+          const keep = matchTagPrefixTail(carry, OPEN_TAGS);
+          const emitLen = carry.length - keep;
+          if (emitLen > 0 && onContent) onContent(carry.slice(0, emitLen));
+          carry = carry.slice(emitLen);
+          break;
+        } else {
+          let bestIdx = -1;
+          let matchedLen = 0;
+          for (const tag of CLOSE_TAGS) {
+            const idx = lower.indexOf(tag);
+            if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+              bestIdx = idx;
+              matchedLen = tag.length;
+            }
+          }
+          if (bestIdx !== -1) {
+            if (bestIdx > 0 && onThinking) onThinking(carry.slice(0, bestIdx));
+            carry = carry.slice(bestIdx + matchedLen);
+            mode = "content";
+            continue;
+          }
+          const keep = matchTagPrefixTail(carry, CLOSE_TAGS);
+          const emitLen = carry.length - keep;
+          if (emitLen > 0 && onThinking) onThinking(carry.slice(0, emitLen));
+          carry = carry.slice(emitLen);
+          break;
+        }
+      }
+    },
+    flush() {
+      if (!carry) return;
+      if (mode === "thinking") {
+        if (onThinking) onThinking(carry);
+      } else if (onContent) {
+        onContent(carry);
+      }
+      carry = "";
+    },
+  };
+}
+
 const OPENAI_COMPAT_ENDPOINTS = {
   openai: "https://api.openai.com/v1/chat/completions",
   xai: "https://api.x.ai/v1/chat/completions",
@@ -122,12 +325,14 @@ function buildSystemPrompt(canvasContext) {
     "}",
     "",
     "Supported actions inside `operations`:",
-    '1. `create_frame` / `create_node`: `{ "action": "create_frame", "parentId": null | "<existingFrameId>", "node": { ... } }`',
-    '   - Node types: `frame`, `rect`, `ellipse`, `text`, `svg` (`viewBox`, `svgMarkup` string), `shader` (`shader: { colors: ["#111114","#312e81","#6366f1","#ec4899"], params: { scale: 50, rotation: 0, distortion: 50, softness: 50, grain: 20 } }`), `image`.',
+    '1. `create_frame` / `create_node` / `insert_node`: `{ "action": "create_frame", "parentId": null | "selection" | "<existingFrameId>" | "@FrameName", "index"?: 0, "beforeId"?: "<siblingId>", "afterId"?: "<siblingId>", "placement"?: "start"|"end", "node": { ... } }`',
+    '   - Node types: `frame`, `rect`, `ellipse`, `text`, `svg` (`viewBox`, `svgMarkup` string), `shader` (`shader: { colors: ["#111114","#312e81","#6366f1","#ec4899"], params: { scale: 50, rotation: 0, distortion: 50, softness: 50, grain: 20 } }`), `image` (`image: { url, fit }`).',
+    '   - `parentId: "selection"` (or omitting `parentId` when `beforeId`/`afterId` is given) inserts directly into the currently selected frame or right beside any target child layer.',
     '   - For transparent wrapper containers (headers, rows, pricing card grids, stat columns), set `"fill": null`.',
-    '2. `patch_node`: `{ "action": "patch_node", "nodeId": "<targetIdFromContext>", "patch": { "name"?: "...", "x"?: 0, "y"?: 0, "w"?: 320, "h"?: 120, "rotation"?: 0, "clipContent"?: true, "layout"?: {...}, "style"?: { ... }, "text"?: { "content"?: "...", "fontSize"?: 24, "fontWeight"?: 600, "fontFamily"?: "...", "lineHeight"?: 1.3, "letterSpacing"?: 0, "align"?: "left"|"center"|"right", "italic"?: false, "underline"?: false, "textTransform"?: "none"|"uppercase", "color"?: "#..." } } }`',
-    '3. `delete_node`: `{ "action": "delete_node", "nodeId": "<targetIdFromContext>" }`',
-    '4. `add_token`: `{ "action": "add_token", "name": "accent/primary", "category": "color", "value": "#6366F1" }`',
+    '2. `patch_node`: `{ "action": "patch_node", "nodeId": "<targetIdFromContext>" | "selection" | "@Name", "nodeIds"?: ["id1","id2"], "patch": { "name"?: "...", "visible"?: true, "hidden"?: false, "x"?: 0, "y"?: 0, "absolute"?: false, "constraints"?: {...}, "w"?: 320|"fill"|"fit"|"auto"|"natural", "h"?: 120|"fill"|"fit"|"auto"|"aspect"|"natural", "matchImageAspectRatio"?: true, "minWidth"?: 0, "maxWidth"?: 600, "minHeight"?: 0, "maxHeight"?: 600, "rotation"?: 0, "clipContent"?: true, "fit"?: "cover"|"contain"|"fill", "layout"?: {...}, "style"?: { ... }, "rawStyle"?: { ... }, "svgMarkup"?: "...", "viewBox"?: "...", "text"?: { "content"?: "...", "fontSize"?: 24, "fontWeight"?: 600, "fontFamily"?: "...", "lineHeight"?: 1.3, "letterSpacing"?: 0, "align"?: "left"|"center"|"right", "verticalAlign"?: "top"|"middle"|"bottom", "italic"?: false, "underline"?: false, "textTransform"?: "none"|"uppercase", "whiteSpace"?: "normal"|"nowrap", "textOverflow"?: "clip"|"ellipsis", "truncate"?: false, "color"?: "#..." } } }`',
+    '   - On `image` nodes, `canvasContext` includes `image.naturalWidth`, `image.naturalHeight`, and `image.aspectRatio` when known. Even better, setting `"h": "auto"` (or `"h": "aspect"` or `"matchImageAspectRatio": true`) automatically computes exact proportional pixel height from intrinsic image dimensions! Use `"h": "natural"` and `"w": "natural"` to reset to intrinsic pixels. Also supports batch `nodeIds` to update multiple layers in one op.',
+    '3. `move_node` / `duplicate_node` / `replace_node` / `delete_node`: reposition (`parentId`, `index`, `beforeId`, `afterId`, `placement`), clone (`dx`, `dy`), swap subtree (`node`), or delete (`nodeId`).',
+    '4. `add_token` / `update_token` / `delete_token`: `{ "action": "add_token", "name": "accent/primary", "category": "color", "value": "#6366F1" }`',
     "",
     "Supported `style` properties (full Anchor Studio styling):",
     '- Gradient fill: `{ "kind": "gradient", "gradientType": "linear"|"radial"|"conic", "angle": 135, "stops": [{ "color": "#FFAE38", "at": 0, "alpha": 1 }, { "color": "#FF7A00", "at": 50 }, { "color": "#E84D00", "at": 100 }] }`',
@@ -138,7 +343,7 @@ function buildSystemPrompt(canvasContext) {
     '- Filters & Glassmorphism Blur: `"filters": { "blur": 0, "brightness": 100, "contrast": 100, "saturate": 100 }`, `"backdropFilters": { "blur": 16, "saturate": 160 }`, `"blendMode": "normal"|"multiply"|"screen"|"overlay"`, `"opacity": 0.95`.',
     "",
     "- If the user asks ONLY for a standalone vector icon or SVG artwork, you may output a ```svg ... ``` block containing valid `<svg viewBox=\"...\">...</svg>` markup.",
-    "- If layers are selected in `canvasContext.selection` and the user asks to edit/modify/restyle/rewrite/delete them, target those exact node IDs via `patch_node` / `delete_node` or `create_node` with `parentId`.",
+    "- `canvasContext.selection` includes the COMPLETE selected frame subtree (all nested children/layers, full `style` including fills/borders/outline/shadows/innerShadows/filters/backdropFilters/blendMode/opacity/radius, `layout`, `constraints`, `rawStyle`, `text`, `svg`, and `image` dimensions). Target exact `id`s via `patch_node`/`delete_node`/`move_node` or insert children via `create_node` with `parentId` (`\"selection\"` or exact frame ID, plus optional `beforeId`/`afterId`/`index`/`placement`).",
     "- Format the json-canvas JSON on compact minimal lines (single-line or no excessive indentation/zero fields) so large multi-section designs finish quickly and close with ```.",
     "- Always include a short 1-2 sentence explanation outside the ```json-canvas``` fence.",
     "",
@@ -201,7 +406,19 @@ function formatAttachmentsText(attachments = []) {
   return parts.join("");
 }
 
-async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
+async function callOpenAICompatible({
+  endpoint,
+  apiKey,
+  model,
+  systemPrompt,
+  messages,
+  attachments,
+  timeoutMs = 180000,
+  stream = false,
+  onThinkingDelta = null,
+  onContentDelta = null,
+  signal = null,
+}) {
   const formattedMessages = [
     { role: "system", content: systemPrompt },
     ...messages.map((m, idx) => {
@@ -239,6 +456,60 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, mes
     headers["X-Title"] = "Anchor Studio";
   }
 
+  let thinking = "";
+  let reply = "";
+  const emitThinking = (d) => {
+    if (!d) return;
+    thinking += d;
+    if (onThinkingDelta) onThinkingDelta(d);
+  };
+  const emitContent = (d) => {
+    if (!d) return;
+    reply += d;
+    if (onContentDelta) onContentDelta(d);
+  };
+
+  if (stream) {
+    const parser = createThinkTagParser(emitThinking, emitContent);
+    const res = await postStreamNode(
+      endpoint,
+      headers,
+      {
+        model,
+        messages: formattedMessages,
+        temperature: 0.5,
+        stream: true,
+      },
+      {
+        timeoutMs,
+        signal,
+        onEvent: (chunk) => {
+          const delta = chunk?.choices?.[0]?.delta;
+          if (!delta) return;
+          const rDelta = delta.reasoning_content ?? delta.reasoning ?? delta.thinking;
+          if (typeof rDelta === "string" && rDelta) emitThinking(rDelta);
+          const cDelta = delta.content;
+          if (typeof cDelta === "string" && cDelta) {
+            parser.push(cDelta);
+          } else if (Array.isArray(cDelta)) {
+            for (const part of cDelta) {
+              if (part?.text) parser.push(String(part.text));
+            }
+          }
+        },
+      },
+    );
+    parser.flush();
+    if (!res.ok) {
+      const errMsg =
+        res.data?.error?.message ||
+        res.data?.message ||
+        `Provider returned HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: errMsg };
+    }
+    return { ok: true, reply, thinking };
+  }
+
   const res = await postJsonNode(
     endpoint,
     headers,
@@ -259,14 +530,31 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, mes
     return { ok: false, status: res.status, error: errMsg };
   }
 
-  const content = data?.choices?.[0]?.message?.content;
-  const reply = Array.isArray(content)
+  const msg = data?.choices?.[0]?.message;
+  const rawReasoning = msg?.reasoning_content ?? msg?.reasoning ?? msg?.thinking ?? "";
+  if (rawReasoning) emitThinking(String(rawReasoning));
+  const content = msg?.content;
+  const rawContent = Array.isArray(content)
     ? content.map((c) => c?.text || "").join("\n")
     : String(content || "");
-  return { ok: true, reply };
+  const parser = createThinkTagParser(emitThinking, emitContent);
+  parser.push(rawContent);
+  parser.flush();
+  return { ok: true, reply, thinking };
 }
 
-async function callAnthropic({ apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
+async function callAnthropic({
+  apiKey,
+  model,
+  systemPrompt,
+  messages,
+  attachments,
+  timeoutMs = 180000,
+  stream = false,
+  onThinkingDelta = null,
+  onContentDelta = null,
+  signal = null,
+}) {
   const formattedMessages = messages.map((m, idx) => {
     const isLastUser = idx === messages.length - 1 && m.role === "user";
     const currentAtts = isLastUser ? attachments || [] : [];
@@ -302,6 +590,66 @@ async function callAnthropic({ apiKey, model, systemPrompt, messages, attachment
     };
   });
 
+  let thinking = "";
+  let reply = "";
+  const emitThinking = (d) => {
+    if (!d) return;
+    thinking += d;
+    if (onThinkingDelta) onThinkingDelta(d);
+  };
+  const emitContent = (d) => {
+    if (!d) return;
+    reply += d;
+    if (onContentDelta) onContentDelta(d);
+  };
+
+  if (stream) {
+    const parser = createThinkTagParser(emitThinking, emitContent);
+    const res = await postStreamNode(
+      "https://api.anthropic.com/v1/messages",
+      {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      {
+        model,
+        max_tokens: 4096,
+        system: systemPrompt,
+        messages: formattedMessages,
+        stream: true,
+      },
+      {
+        timeoutMs,
+        signal,
+        onEvent: (evt) => {
+          if (evt?.type === "content_block_delta") {
+            if (evt.delta?.type === "thinking_delta" && evt.delta?.thinking) {
+              emitThinking(evt.delta.thinking);
+            } else if (evt.delta?.type === "text_delta" && evt.delta?.text) {
+              parser.push(evt.delta.text);
+            }
+          } else if (evt?.type === "content_block_start") {
+            if (evt.content_block?.type === "thinking" && evt.content_block?.thinking) {
+              emitThinking(evt.content_block.thinking);
+            } else if (evt.content_block?.type === "text" && evt.content_block?.text) {
+              parser.push(evt.content_block.text);
+            }
+          }
+        },
+      },
+    );
+    parser.flush();
+    if (!res.ok) {
+      const errMsg =
+        res.data?.error?.message ||
+        res.data?.message ||
+        `Anthropic returned HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: errMsg };
+    }
+    return { ok: true, reply, thinking };
+  }
+
   const res = await postJsonNode(
     "https://api.anthropic.com/v1/messages",
     {
@@ -327,16 +675,34 @@ async function callAnthropic({ apiKey, model, systemPrompt, messages, attachment
     return { ok: false, status: res.status, error: errMsg };
   }
 
-  const reply = Array.isArray(data?.content)
+  const thinkingBlocks = Array.isArray(data?.content)
+    ? data.content.filter((b) => b?.type === "thinking").map((b) => b.thinking || "").join("\n")
+    : "";
+  if (thinkingBlocks) emitThinking(thinkingBlocks);
+  const rawText = Array.isArray(data?.content)
     ? data.content
         .filter((b) => b?.type === "text")
         .map((b) => b.text)
         .join("\n")
     : "";
-  return { ok: true, reply };
+  const parser = createThinkTagParser(emitThinking, emitContent);
+  parser.push(rawText);
+  parser.flush();
+  return { ok: true, reply, thinking };
 }
 
-async function callGemini({ apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
+async function callGemini({
+  apiKey,
+  model,
+  systemPrompt,
+  messages,
+  attachments,
+  timeoutMs = 180000,
+  stream = false,
+  onThinkingDelta = null,
+  onContentDelta = null,
+  signal = null,
+}) {
   const contents = messages.map((m, idx) => {
     const isLastUser = idx === messages.length - 1 && m.role === "user";
     const currentAtts = isLastUser ? attachments || [] : [];
@@ -365,6 +731,84 @@ async function callGemini({ apiKey, model, systemPrompt, messages, attachments, 
     };
   });
 
+  const supportsThoughts = /2\.5|3\.|4|thinking|pro|flash/i.test(String(model || "")) &&
+    !/1\.5|1\.0|2\.0-flash-lite/i.test(String(model || ""));
+
+  let thinking = "";
+  let reply = "";
+  const emitThinking = (d) => {
+    if (!d) return;
+    thinking += d;
+    if (onThinkingDelta) onThinkingDelta(d);
+  };
+  const emitContent = (d) => {
+    if (!d) return;
+    reply += d;
+    if (onContentDelta) onContentDelta(d);
+  };
+
+  if (stream) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model,
+    )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+
+    const runStream = async (withThoughts) => {
+      thinking = "";
+      reply = "";
+      const parser = createThinkTagParser(emitThinking, emitContent);
+      const generationConfig = {
+        temperature: 0.4,
+        maxOutputTokens: 16384,
+        ...(withThoughts ? { thinkingConfig: { includeThoughts: true } } : {}),
+      };
+      const res = await postStreamNode(
+        endpoint,
+        { "Content-Type": "application/json" },
+        {
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig,
+        },
+        {
+          timeoutMs,
+          signal,
+          onEvent: (chunk) => {
+            const partsList = chunk?.candidates?.[0]?.content?.parts || [];
+            for (const p of partsList) {
+              if (typeof p?.text !== "string" || !p.text) continue;
+              if (p.thought) {
+                emitThinking(p.text);
+              } else {
+                parser.push(p.text);
+              }
+            }
+          },
+        },
+      );
+      parser.flush();
+      return res;
+    };
+
+    let res = await runStream(supportsThoughts);
+    if (
+      !res.ok &&
+      supportsThoughts &&
+      res.status === 400 &&
+      /thinking/i.test(res.data?.error?.message || res.data?.message || res.rawText || "")
+    ) {
+      res = await runStream(false);
+    }
+
+    if (!res.ok) {
+      const errMsg =
+        res.data?.error?.message ||
+        res.data?.message ||
+        `Gemini returned HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: errMsg };
+    }
+    return { ok: true, reply, thinking };
+  }
+
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model,
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -375,7 +819,11 @@ async function callGemini({ apiKey, model, systemPrompt, messages, attachments, 
     {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
-      generationConfig: { temperature: 0.4, maxOutputTokens: 16384 },
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 16384,
+        ...(supportsThoughts ? { thinkingConfig: { includeThoughts: true } } : {}),
+      },
     },
     timeoutMs,
   );
@@ -390,10 +838,12 @@ async function callGemini({ apiKey, model, systemPrompt, messages, attachments, 
   }
 
   const partsList = data?.candidates?.[0]?.content?.parts || [];
-  const answerParts = partsList.filter((p) => !p?.thought && typeof p?.text === "string");
-  const fallbackParts = answerParts.length > 0 ? answerParts : partsList;
-  const reply = fallbackParts.map((p) => p?.text || "").join("\n") || "";
-  return { ok: true, reply };
+  for (const p of partsList) {
+    if (typeof p?.text !== "string") continue;
+    if (p.thought) emitThinking(p.text);
+    else emitContent(p.text);
+  }
+  return { ok: true, reply, thinking };
 }
 
 function hasCanvasArtifact(replyText) {
@@ -433,12 +883,38 @@ async function invokeProvider({
   messages,
   attachments,
   timeoutMs = 180000,
+  stream = false,
+  onThinkingDelta = null,
+  onContentDelta = null,
+  signal = null,
 }) {
   if (provider === "anthropic") {
-    return callAnthropic({ apiKey, model: apiModelId, systemPrompt, messages, attachments, timeoutMs });
+    return callAnthropic({
+      apiKey,
+      model: apiModelId,
+      systemPrompt,
+      messages,
+      attachments,
+      timeoutMs,
+      stream,
+      onThinkingDelta,
+      onContentDelta,
+      signal,
+    });
   }
   if (provider === "google") {
-    return callGemini({ apiKey, model: apiModelId, systemPrompt, messages, attachments, timeoutMs });
+    return callGemini({
+      apiKey,
+      model: apiModelId,
+      systemPrompt,
+      messages,
+      attachments,
+      timeoutMs,
+      stream,
+      onThinkingDelta,
+      onContentDelta,
+      signal,
+    });
   }
   const endpoint =
     provider === "custom"
@@ -452,7 +928,50 @@ async function invokeProvider({
     messages,
     attachments,
     timeoutMs,
+    stream,
+    onThinkingDelta,
+    onContentDelta,
+    signal,
   });
+}
+
+async function resolveTitleForThread({
+  provider,
+  apiModelId,
+  baseUrl,
+  apiKey,
+  validMessages,
+  finalReply,
+}) {
+  const inlineTitleMatch = /"chatTitle"\s*:\s*"([^"]{2,60})"/i.exec(finalReply || "");
+  if (inlineTitleMatch) return inlineTitleMatch[1].trim();
+  const firstUser = validMessages.find((m) => m?.role === "user")?.text || "";
+  const cleanPrompt = firstUser
+    .replace(/\[[^\]]+\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 220);
+  if (!cleanPrompt) return "";
+  try {
+    const titleRes = await invokeProvider({
+      provider,
+      apiModelId,
+      baseUrl,
+      apiKey,
+      systemPrompt:
+        "You name design assistant chat threads. Return ONLY a short 2 to 5 word title in plain text with no quotes or trailing punctuation.",
+      messages: [{ role: "user", text: `Name this chat: ${cleanPrompt}` }],
+      attachments: [],
+      timeoutMs: 8000,
+    });
+    if (titleRes.ok && titleRes.reply) {
+      const cleanTitle = titleRes.reply.replace(/["'`#*]/g, "").split("\n")[0].trim();
+      if (cleanTitle && cleanTitle.length <= 56) return cleanTitle;
+    }
+  } catch {
+    // fallback to client local title
+  }
+  return "";
 }
 
 export async function POST(request) {
@@ -471,6 +990,7 @@ export async function POST(request) {
       attachments = [],
       canvasContext = null,
       needsTitle = false,
+      stream = false,
     } = body;
 
     const validKeys = Array.isArray(keys)
@@ -490,152 +1010,214 @@ export async function POST(request) {
     }
 
     const systemPrompt = buildSystemPrompt(canvasContext);
-    const keyAttempts = [];
 
-    for (const entry of validKeys) {
-      const trimmedKey = entry.key.trim();
-      let result;
-      try {
-        result = await invokeProvider({
-          provider,
-          apiModelId,
-          baseUrl,
-          apiKey: trimmedKey,
-          systemPrompt,
-          messages: validMessages,
-          attachments,
-          timeoutMs: 180000,
-        });
-      } catch (networkErr) {
-        const isLocalRuntimeError =
-          networkErr instanceof RangeError ||
-          networkErr instanceof TypeError && !String(networkErr?.message || "").toLowerCase().includes("fetch");
-        if (isLocalRuntimeError) {
-          return NextResponse.json(
-            {
+    const runWithKeyFailover = async (emit = null) => {
+      const keyAttempts = [];
+      let thinkingStartedAt = null;
+      let thinkingEndedAt = null;
+
+      for (let i = 0; i < validKeys.length; i += 1) {
+        const entry = validKeys[i];
+        const trimmedKey = entry.key.trim();
+        if (emit && i > 0) {
+          emit({ type: "stage", stage: `Retrying with key #${i + 1}…` });
+        }
+        let result;
+        let combinedThinking = "";
+        try {
+          result = await invokeProvider({
+            provider,
+            apiModelId,
+            baseUrl,
+            apiKey: trimmedKey,
+            systemPrompt,
+            messages: validMessages,
+            attachments,
+            timeoutMs: 180000,
+            stream: Boolean(emit),
+            signal: request.signal,
+            onThinkingDelta: emit
+              ? (delta) => {
+                  if (!thinkingStartedAt) thinkingStartedAt = Date.now();
+                  combinedThinking += delta;
+                  emit({ type: "thinking", delta });
+                }
+              : null,
+            onContentDelta: emit
+              ? (delta) => {
+                  if (thinkingStartedAt && !thinkingEndedAt) {
+                    thinkingEndedAt = Date.now();
+                  }
+                  emit({ type: "content", delta });
+                }
+              : null,
+          });
+        } catch (networkErr) {
+          const isLocalRuntimeError =
+            networkErr instanceof RangeError ||
+            (networkErr instanceof TypeError &&
+              !String(networkErr?.message || "").toLowerCase().includes("fetch"));
+          if (isLocalRuntimeError) {
+            return {
               ok: false,
+              httpStatus: 500,
               error: `Request payload/runtime error: ${networkErr?.message || "Unexpected error"}. Try a smaller image if very large.`,
               keyAttempts: [],
-            },
-            { status: 500 },
-          );
-        }
-        result = {
-          ok: false,
-          status: 502,
-          error: networkErr?.message || "Network error calling AI provider",
-        };
-      }
-
-      if (result.ok) {
-        let finalReply = result.reply;
-        if (looksLikeCanvasActionRequest(validMessages) && !hasCanvasArtifact(finalReply)) {
-          try {
-            const repairMessages = [
-              ...validMessages,
-              ...(finalReply ? [{ role: "assistant", text: finalReply }] : []),
-              {
-                role: "user",
-                text: "Your previous message only described edits in text without emitting a ```json-canvas``` block, so nothing changed on the canvas. Output a concise 1-sentence summary AND the complete ```json-canvas ... ``` JSON block executing those exact changes right now.",
-              },
-            ];
-            const repaired = await invokeProvider({
-              provider,
-              apiModelId,
-              baseUrl,
-              apiKey: trimmedKey,
-              systemPrompt,
-              messages: repairMessages,
-              attachments: [],
-              timeoutMs: 60000,
-            });
-            if (repaired.ok && hasCanvasArtifact(repaired.reply)) {
-              finalReply = repaired.reply;
-            }
-          } catch {
-            // Keep original reply if self-repair pass fails
+            };
           }
+          result = {
+            ok: false,
+            status: 502,
+            error: networkErr?.message || "Network error calling AI provider",
+          };
         }
 
-        let suggestedTitle = "";
-        if (needsTitle) {
-          const inlineTitleMatch = /"chatTitle"\s*:\s*"([^"]{2,60})"/i.exec(finalReply);
-          if (inlineTitleMatch) {
-            suggestedTitle = inlineTitleMatch[1].trim();
-          } else {
-            const firstUser = validMessages.find((m) => m?.role === "user")?.text || "";
-            const cleanPrompt = firstUser
-              .replace(/\[[^\]]+\]/g, "")
-              .replace(/\s+/g, " ")
-              .trim()
-              .slice(0, 220);
-            if (cleanPrompt) {
-              try {
-                const titleRes = await invokeProvider({
-                  provider,
-                  apiModelId,
-                  baseUrl,
-                  apiKey: trimmedKey,
-                  systemPrompt:
-                    "You name design assistant chat threads. Return ONLY a short 2 to 5 word title in plain text with no quotes or trailing punctuation.",
-                  messages: [{ role: "user", text: `Name this chat: ${cleanPrompt}` }],
-                  attachments: [],
-                  timeoutMs: 8000,
-                });
-                if (titleRes.ok && titleRes.reply) {
-                  const cleanTitle = titleRes.reply
-                    .replace(/["'`#*]/g, "")
-                    .split("\n")[0]
-                    .trim();
-                  if (cleanTitle && cleanTitle.length <= 56) {
-                    suggestedTitle = cleanTitle;
-                  }
+        if (result.ok) {
+          let finalReply = result.reply;
+          let finalThinking = (combinedThinking || result.thinking || "").trim();
+
+          if (looksLikeCanvasActionRequest(validMessages) && !hasCanvasArtifact(finalReply)) {
+            if (emit) emit({ type: "stage", stage: "Generating structured canvas updates…" });
+            try {
+              const repairMessages = [
+                ...validMessages,
+                ...(finalReply ? [{ role: "assistant", text: finalReply }] : []),
+                {
+                  role: "user",
+                  text: "Your previous message only described edits in text without emitting a ```json-canvas``` block, so nothing changed on the canvas. Output a concise 1-sentence summary AND the complete ```json-canvas ... ``` JSON block executing those exact changes right now.",
+                },
+              ];
+              const repaired = await invokeProvider({
+                provider,
+                apiModelId,
+                baseUrl,
+                apiKey: trimmedKey,
+                systemPrompt,
+                messages: repairMessages,
+                attachments: [],
+                timeoutMs: 60000,
+                stream: Boolean(emit),
+                signal: request.signal,
+                onThinkingDelta: emit
+                  ? (delta) => {
+                      finalThinking = `${finalThinking}${delta}`.trim();
+                      emit({ type: "thinking", delta });
+                    }
+                  : null,
+                onContentDelta: emit ? (delta) => emit({ type: "content", delta }) : null,
+              });
+              if (repaired.ok && hasCanvasArtifact(repaired.reply)) {
+                finalReply = repaired.reply;
+                if (repaired.thinking) {
+                  finalThinking = `${finalThinking}\n${repaired.thinking}`.trim();
                 }
-              } catch {
-                // fallback to client local title if fast naming call fails
               }
+            } catch {
+              // Keep original reply if self-repair pass fails
             }
           }
+
+          if (thinkingStartedAt && !thinkingEndedAt) {
+            thinkingEndedAt = Date.now();
+          }
+          const thinkingDurationMs =
+            thinkingStartedAt && thinkingEndedAt && thinkingEndedAt >= thinkingStartedAt
+              ? thinkingEndedAt - thinkingStartedAt
+              : null;
+
+          const suggestedTitle = needsTitle
+            ? await resolveTitleForThread({
+                provider,
+                apiModelId,
+                baseUrl,
+                apiKey: trimmedKey,
+                validMessages,
+                finalReply,
+              })
+            : "";
+
+          keyAttempts.push({
+            keyId: entry.id,
+            label: entry.label || "",
+            status: "ready",
+            ok: true,
+          });
+          return {
+            ok: true,
+            reply: finalReply,
+            thinking: finalThinking,
+            thinkingDurationMs,
+            suggestedTitle,
+            usedKeyId: entry.id,
+            failoverUsed: keyAttempts.length > 1,
+            keyAttempts,
+          };
         }
 
+        const failStatus = classifyFailure(result.status, result.error);
         keyAttempts.push({
           keyId: entry.id,
           label: entry.label || "",
-          status: "ready",
-          ok: true,
-        });
-        return NextResponse.json({
-          ok: true,
-          reply: finalReply,
-          suggestedTitle,
-          usedKeyId: entry.id,
-          failoverUsed: keyAttempts.length > 1,
-          keyAttempts,
+          status: failStatus,
+          httpStatus: result.status,
+          error: result.error,
+          ok: false,
         });
       }
 
-      const failStatus = classifyFailure(result.status, result.error);
-      keyAttempts.push({
-        keyId: entry.id,
-        label: entry.label || "",
-        status: failStatus,
-        httpStatus: result.status,
-        error: result.error,
+      const lastAttempt = keyAttempts[keyAttempts.length - 1];
+      return {
         ok: false,
-      });
-    }
-
-    const lastAttempt = keyAttempts[keyAttempts.length - 1];
-    return NextResponse.json(
-      {
-        ok: false,
+        httpStatus: 502,
         error:
           keyAttempts.length > 1
             ? `All ${keyAttempts.length} API keys failed. Last error: ${lastAttempt?.error || "Unknown error"}`
             : lastAttempt?.error || "API request failed",
         keyAttempts,
-      },
-      { status: 502 },
+      };
+    };
+
+    if (stream) {
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream({
+        async start(controller) {
+          const emit = (payload) => {
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+            } catch {
+              // client closed stream
+            }
+          };
+          emit({ type: "stage", stage: "Thinking…" });
+          const outcome = await runWithKeyFailover(emit);
+          if (outcome.ok) {
+            emit({ type: "done", ...outcome });
+          } else {
+            emit({ type: "error", ...outcome });
+          }
+          try {
+            controller.close();
+          } catch {
+            // already closed
+          }
+        },
+      });
+      return new Response(readable, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        },
+      });
+    }
+
+    const outcome = await runWithKeyFailover(null);
+    if (outcome.ok) {
+      return NextResponse.json(outcome);
+    }
+    return NextResponse.json(
+      { ok: false, error: outcome.error, keyAttempts: outcome.keyAttempts },
+      { status: outcome.httpStatus || 502 },
     );
   } catch (err) {
     return NextResponse.json(

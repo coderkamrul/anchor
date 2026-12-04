@@ -25,6 +25,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Copy,
   ImagePlus,
@@ -66,6 +67,7 @@ import {
   applyCanvasPayloadToDoc,
   buildCanvasContext,
   parseAiCanvasArtifacts,
+  preloadCanvasImageDimensions,
   svgMarkupDimensions,
 } from "@/lib/ai-canvas";
 import { MAX_PLACED_EDGE, capSize } from "@/lib/images";
@@ -90,10 +92,16 @@ let sharedState = {
   busyStartedAt: null,
   busyModelName: "",
   busyStage: "",
+  busyThinking: "",
+  busyThinkingStartedAt: null,
+  busyThinkingEndedAt: null,
+  busyStreamText: "",
+  busyActionCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
 };
 let activeRequestId = 0;
+let activeAbortController = null;
 let autoDiscoveredOnce = false;
 const dbSyncedFiles = new Set();
 
@@ -285,6 +293,11 @@ const SERVER_SNAPSHOT = {
   busyStartedAt: null,
   busyModelName: "",
   busyStage: "",
+  busyThinking: "",
+  busyThinkingStartedAt: null,
+  busyThinkingEndedAt: null,
+  busyStreamText: "",
+  busyActionCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
 };
@@ -774,22 +787,42 @@ async function sendAiPrompt(
         ? `Analyzing @${targetedLayers[0].name} & canvas context…`
         : currentAttachments.length > 0
           ? "Inspecting uploaded reference files…"
-          : "Thinking & composing design…",
+          : "Thinking…",
+    busyThinking: "",
+    busyThinkingStartedAt: null,
+    busyThinkingEndedAt: null,
+    busyStreamText: "",
+    busyActionCount: 0,
     busyTargetedLayers: targetedLayers,
     historyExpanded: true,
     threadDrawerOpen: false,
   });
 
   const reqId = ++activeRequestId;
+  if (activeAbortController) {
+    try {
+      activeAbortController.abort();
+    } catch {
+      // ignore
+    }
+  }
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  activeAbortController = controller;
 
   const stageTimer = setTimeout(() => {
-    if (activeRequestId === reqId && sharedState.busy) {
-      updateShared({ busyStage: `Generating with ${selectedModel.name}…` });
+    if (
+      activeRequestId === reqId &&
+      sharedState.busy &&
+      !sharedState.busyThinking &&
+      !sharedState.busyStreamText
+    ) {
+      updateShared({ busyStage: `Thinking with ${selectedModel.name}…` });
     }
   }, 900);
 
   try {
     const st = useEditorStore.getState();
+    await preloadCanvasImageDimensions(st).catch(() => {});
     const canvasContext = buildCanvasContext(st);
     const preparedAttachments = await Promise.all(
       currentAttachments.map(async (a) => {
@@ -821,9 +854,23 @@ async function sendAiPrompt(
       };
     });
 
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const fetchTimeout = controller ? setTimeout(() => controller.abort(), 210000) : null;
     let res;
+    let data = null;
+    let streamedThinking = "";
+    let streamedRawContent = "";
+    let thinkingStartedAt = null;
+    let thinkingEndedAt = null;
+
+    const extractLiveVisibleProse = (raw) => {
+      const cleaned = String(raw || "")
+        .replace(/```(?:json-canvas|canvas-json|json|jsonc|svg|html|htm|css|scss|jsx|tsx)?[\s\S]*?(?:```|$)/gi, "")
+        .replace(/<svg[\s\S]*?(?:<\/svg>|$)/gi, "")
+        .replace(/\{[\s\S]*"(?:operations|ops|actions|changes|edits|summary|nodes)"[\s\S]*$/i, "")
+        .trim();
+      return cleaned;
+    };
+
     try {
       res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -842,15 +889,85 @@ async function sendAiPrompt(
           attachments: preparedAttachments,
           canvasContext,
           needsTitle,
+          stream: true,
         }),
       });
+
+      if (activeRequestId !== reqId) return;
+
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuffer = "";
+
+        const handleSseLine = (line) => {
+          if (activeRequestId !== reqId) return;
+          const trimmedLine = line.trim();
+          if (!trimmedLine.startsWith("data:")) return;
+          const payloadStr = trimmedLine.slice(5).trim();
+          if (!payloadStr || payloadStr === "[DONE]") return;
+          let evt = null;
+          try {
+            evt = JSON.parse(payloadStr);
+          } catch {
+            return;
+          }
+          if (!evt || typeof evt !== "object") return;
+
+          if (evt.type === "stage" && evt.stage) {
+            updateShared({ busyStage: evt.stage });
+          } else if (evt.type === "thinking" && evt.delta) {
+            if (!thinkingStartedAt) thinkingStartedAt = Date.now();
+            streamedThinking += evt.delta;
+            updateShared({
+              busyThinking: streamedThinking,
+              busyThinkingStartedAt: thinkingStartedAt,
+              busyStage: "Thinking…",
+            });
+          } else if (evt.type === "content" && evt.delta) {
+            if (thinkingStartedAt && !thinkingEndedAt) {
+              thinkingEndedAt = Date.now();
+            }
+            streamedRawContent += evt.delta;
+            const visibleProse = extractLiveVisibleProse(streamedRawContent);
+            const actionCount = (streamedRawContent.match(/"action"\s*:/g) || []).length;
+            updateShared({
+              ...(thinkingEndedAt ? { busyThinkingEndedAt: thinkingEndedAt } : {}),
+              busyStreamText: visibleProse,
+              busyActionCount: actionCount,
+              busyStage:
+                actionCount > 0
+                  ? `Drafting ${actionCount} canvas change${actionCount === 1 ? "" : "s"}…`
+                  : "Writing response…",
+            });
+          } else if (evt.type === "done" || evt.type === "error") {
+            data = evt;
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (activeRequestId !== reqId) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+          let nl = sseBuffer.indexOf("\n");
+          while (nl !== -1) {
+            const line = sseBuffer.slice(0, nl);
+            sseBuffer = sseBuffer.slice(nl + 1);
+            handleSseLine(line);
+            nl = sseBuffer.indexOf("\n");
+          }
+        }
+        if (sseBuffer.trim()) handleSseLine(sseBuffer);
+      } else {
+        data = await res.json().catch(() => null);
+      }
     } finally {
       if (fetchTimeout) clearTimeout(fetchTimeout);
+      if (activeAbortController === controller) activeAbortController = null;
     }
 
-    if (activeRequestId !== reqId) return;
-
-    const data = await res.json().catch(() => null);
     if (activeRequestId !== reqId) return;
 
     const durationMs = Date.now() - startedAt;
@@ -904,7 +1021,16 @@ async function sendAiPrompt(
         [];
       const updated = [...curMsgs, failMsg];
       persistActiveThread(updated, null, threadId);
-      updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
+      updateShared({
+        busy: false,
+        busyStartedAt: null,
+        busyStage: "",
+        busyThinking: "",
+        busyThinkingStartedAt: null,
+        busyThinkingEndedAt: null,
+        busyStreamText: "",
+        busyActionCount: 0,
+      });
       return;
     }
 
@@ -954,6 +1080,14 @@ async function sendAiPrompt(
           parsed.displayText || "",
         ));
 
+    const finalThinking = String(data.thinking || streamedThinking || "").trim();
+    const finalThinkingDurationMs =
+      typeof data.thinkingDurationMs === "number"
+        ? data.thinkingDurationMs
+        : thinkingStartedAt && (thinkingEndedAt || Date.now())
+          ? (thinkingEndedAt || Date.now()) - thinkingStartedAt
+          : null;
+
     const assistantMsg = {
       id: `msg-${Date.now().toString(36)}-a`,
       role: "assistant",
@@ -963,6 +1097,8 @@ async function sendAiPrompt(
       promptLayers: targetedLayers,
       promptAttachments: userMsg.attachments,
       text: parsed.displayText || appliedBadge || "Updated canvas.",
+      ...(finalThinking ? { thinking: finalThinking } : {}),
+      ...(finalThinkingDurationMs != null ? { thinkingDurationMs: finalThinkingDurationMs } : {}),
       appliedBadge,
       appliedCount,
       undone: false,
@@ -987,12 +1123,26 @@ async function sendAiPrompt(
       busy: false,
       busyStartedAt: null,
       busyStage: "",
+      busyThinking: "",
+      busyThinkingStartedAt: null,
+      busyThinkingEndedAt: null,
+      busyStreamText: "",
+      busyActionCount: 0,
       messages: finalMsgs,
     });
     persistActiveThread(finalMsgs, aiTitle, threadId);
   } catch (err) {
     if (activeRequestId !== reqId || err?.name === "AbortError") {
-      updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
+      updateShared({
+        busy: false,
+        busyStartedAt: null,
+        busyStage: "",
+        busyThinking: "",
+        busyThinkingStartedAt: null,
+        busyThinkingEndedAt: null,
+        busyStreamText: "",
+        busyActionCount: 0,
+      });
       return;
     }
     const errMsg = {
@@ -1014,7 +1164,16 @@ async function sendAiPrompt(
       [];
     const finalMsgs = [...curMsgs, errMsg];
     persistActiveThread(finalMsgs, null, threadId);
-    updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
+    updateShared({
+      busy: false,
+      busyStartedAt: null,
+      busyStage: "",
+      busyThinking: "",
+      busyThinkingStartedAt: null,
+      busyThinkingEndedAt: null,
+      busyStreamText: "",
+      busyActionCount: 0,
+    });
   } finally {
     clearTimeout(stageTimer);
   }
@@ -1022,7 +1181,24 @@ async function sendAiPrompt(
 
 function stopAiPrompt() {
   activeRequestId += 1;
-  updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
+  if (activeAbortController) {
+    try {
+      activeAbortController.abort();
+    } catch {
+      // ignore
+    }
+    activeAbortController = null;
+  }
+  updateShared({
+    busy: false,
+    busyStartedAt: null,
+    busyStage: "",
+    busyThinking: "",
+    busyThinkingStartedAt: null,
+    busyThinkingEndedAt: null,
+    busyStreamText: "",
+    busyActionCount: 0,
+  });
 }
 
 function toggleMessageUndo(msg) {
@@ -1235,10 +1411,139 @@ function parseFriendlyError(message, keyAttempts = []) {
   };
 }
 
+function ThinkingAccordion({
+  thinking = "",
+  stage = "",
+  isStreaming = false,
+  durationMs = null,
+  startedAt = null,
+  thinkingStartedAt = null,
+  thinkingEndedAt = null,
+  actionCount = 0,
+  targetedLayers = [],
+}) {
+  const [manualOpen, setManualOpen] = useState(null);
+  const [elapsedSec, setElapsedSec] = useState("0.0s");
+  const scrollBodyRef = useRef(null);
+
+  const open = manualOpen !== null ? manualOpen : isStreaming;
+
+  useEffect(() => {
+    if (!isStreaming) return;
+    const baseTime = thinkingStartedAt || startedAt;
+    if (!baseTime) return;
+    const tick = () => {
+      const end = thinkingEndedAt || Date.now();
+      const s = Math.max(0, (end - baseTime) / 1000);
+      setElapsedSec(`${s.toFixed(1)}s`);
+    };
+    tick();
+    const id = setInterval(tick, 100);
+    return () => clearInterval(id);
+  }, [isStreaming, startedAt, thinkingStartedAt, thinkingEndedAt]);
+
+  useEffect(() => {
+    if (isStreaming && open && scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = scrollBodyRef.current.scrollHeight;
+    }
+  }, [thinking, stage, actionCount, isStreaming, open]);
+
+  const savedDurationLabel =
+    typeof durationMs === "number" && durationMs > 0
+      ? `Thought for ${(durationMs / 1000).toFixed(1)}s`
+      : "Thought process";
+
+  const headerTitle = isStreaming
+    ? actionCount > 0
+      ? `Preparing ${actionCount} canvas change${actionCount === 1 ? "" : "s"}…`
+      : thinking
+        ? "Thinking…"
+        : stage || "Thinking…"
+    : savedDurationLabel;
+
+  return (
+    <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-panel)] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setManualOpen((prev) => !(prev !== null ? prev : isStreaming))}
+        aria-expanded={open}
+        className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--surface-hover)]/60 transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isStreaming ? (
+            <Loader2 size={11} className="animate-spin text-[var(--text-2)] shrink-0" />
+          ) : open ? (
+            <ChevronDown size={12} className="text-[var(--text-2)] shrink-0" />
+          ) : (
+            <ChevronRight size={12} className="text-[var(--text-2)] shrink-0" />
+          )}
+          <span className="text-[11px] font-medium text-[var(--text-1)] truncate">
+            {headerTitle}
+          </span>
+          {targetedLayers.length > 0 && isStreaming && (
+            <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--surface-content)] border border-[var(--line)] text-[9.5px] font-medium text-[var(--text-2)]">
+              @{targetedLayers[0].name}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(isStreaming || typeof durationMs === "number") && (
+            <span className="text-[10px] font-mono tabular-nums text-[var(--text-2)] opacity-75">
+              {isStreaming ? elapsedSec : `${(durationMs / 1000).toFixed(1)}s`}
+            </span>
+          )}
+          {isStreaming && (
+            open ? (
+              <ChevronDown size={11} className="text-[var(--text-2)] shrink-0" />
+            ) : (
+              <ChevronRight size={11} className="text-[var(--text-2)] shrink-0" />
+            )
+          )}
+        </div>
+      </button>
+
+      {open && (
+        <div
+          ref={scrollBodyRef}
+          className="ai-chat-scroll max-h-[180px] overflow-y-auto border-t border-[var(--line)]/70 px-2.5 py-2 space-y-1.5 bg-[var(--surface-content)]/45"
+        >
+          {thinking ? (
+            <div className="text-[11px] leading-[1.55] text-[var(--text-2)] whitespace-pre-wrap break-words">
+              {thinking}
+              {isStreaming && actionCount === 0 && (
+                <span className="inline-block w-1.5 h-3 ml-0.5 align-middle bg-[var(--text-2)]/70 animate-pulse" />
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-[11px] text-[var(--text-2)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-1)] animate-pulse shrink-0" />
+              <span>{stage || "Analyzing canvas structure and styles…"}</span>
+            </div>
+          )}
+
+          {isStreaming && actionCount > 0 && (
+            <div className="pt-1 flex items-center gap-1.5 text-[10.5px] text-emerald-600 dark:text-emerald-400 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
+              <span>
+                Streaming {actionCount} canvas operation{actionCount === 1 ? "" : "s"}…
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WorkingStatusBubble({
   modelName,
   startedAt,
   stage,
+  thinking = "",
+  thinkingStartedAt = null,
+  thinkingEndedAt = null,
+  streamText = "",
+  actionCount = 0,
   targetedLayers = [],
 }) {
   const [elapsedSec, setElapsedSec] = useState("0.0s");
@@ -1255,31 +1560,36 @@ function WorkingStatusBubble({
   }, [startedAt]);
 
   return (
-    <div className="space-y-1.5 py-0.5">
+    <div className="space-y-2 py-0.5">
       <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-2)]">
         <div className="flex items-center gap-1.5 min-w-0">
           <Loader2 size={12} className="animate-spin text-[var(--text-2)] shrink-0" />
           <span className="font-medium text-[var(--text-1)] truncate">
             {modelName || "Anchor AI"}
           </span>
-          <span>working</span>
+          <span>streaming</span>
         </div>
         <span className="text-[10px] font-mono tabular-nums shrink-0 opacity-75">
           {elapsedSec}
         </span>
       </div>
 
-      <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-panel)] px-2.5 py-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 text-[11.5px] text-[var(--text-2)]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-1)] animate-pulse shrink-0" />
-          <span className="truncate">{stage || "Analyzing canvas…"}</span>
+      <ThinkingAccordion
+        thinking={thinking}
+        stage={stage}
+        isStreaming={true}
+        startedAt={startedAt}
+        thinkingStartedAt={thinkingStartedAt}
+        thinkingEndedAt={thinkingEndedAt}
+        actionCount={actionCount}
+        targetedLayers={targetedLayers}
+      />
+
+      {streamText && (
+        <div className="text-[var(--text-1)] pt-0.5">
+          <FormattedAiText text={streamText} />
         </div>
-        {targetedLayers.length > 0 && (
-          <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--surface-content)] border border-[var(--line)] text-[10px] font-medium text-[var(--text-1)]">
-            @{targetedLayers[0].name}
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -1290,6 +1600,11 @@ function ChatMessageList({
   busyModelName = "",
   busyStartedAt = null,
   busyStage = "",
+  busyThinking = "",
+  busyThinkingStartedAt = null,
+  busyThinkingEndedAt = null,
+  busyStreamText = "",
+  busyActionCount = 0,
   busyTargetedLayers = [],
   settings = null,
   onReapplyCanvas,
@@ -1305,7 +1620,7 @@ function ChatMessageList({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages?.length, busy, busyStage]);
+  }, [messages?.length, busy, busyStage, busyThinking, busyStreamText]);
 
   if ((!messages || messages.length === 0) && !busy) return null;
 
@@ -1493,6 +1808,15 @@ function ChatMessageList({
               )}
             </div>
 
+            {/* Collapsible Thinking Accordion when reasoning was streamed */}
+            {m.thinking && (
+              <ThinkingAccordion
+                thinking={m.thinking}
+                isStreaming={false}
+                durationMs={m.thinkingDurationMs}
+              />
+            )}
+
             {/* Clean Borderless Prose */}
             <div className="text-[var(--text-1)]">
               <FormattedAiText text={m.text} fallback={m.appliedBadge} />
@@ -1620,6 +1944,11 @@ function ChatMessageList({
           modelName={busyModelName}
           startedAt={busyStartedAt}
           stage={busyStage}
+          thinking={busyThinking}
+          thinkingStartedAt={busyThinkingStartedAt}
+          thinkingEndedAt={busyThinkingEndedAt}
+          streamText={busyStreamText}
+          actionCount={busyActionCount}
           targetedLayers={busyTargetedLayers}
         />
       )}
@@ -1930,6 +2259,11 @@ export function AiChatFloating() {
     busyStartedAt,
     busyModelName,
     busyStage,
+    busyThinking,
+    busyThinkingStartedAt,
+    busyThinkingEndedAt,
+    busyStreamText,
+    busyActionCount,
     busyTargetedLayers,
     historyExpanded,
   } = useSharedAiState();
@@ -2059,6 +2393,11 @@ export function AiChatFloating() {
                   busyModelName={busyModelName}
                   busyStartedAt={busyStartedAt}
                   busyStage={busyStage}
+                  busyThinking={busyThinking}
+                  busyThinkingStartedAt={busyThinkingStartedAt}
+                  busyThinkingEndedAt={busyThinkingEndedAt}
+                  busyStreamText={busyStreamText}
+                  busyActionCount={busyActionCount}
                   busyTargetedLayers={busyTargetedLayers}
                   settings={activeSettings}
                   onReapplyCanvas={applyPayloadToLiveCanvas}
@@ -2308,6 +2647,11 @@ export function AiChatSidebar() {
     busyStartedAt,
     busyModelName,
     busyStage,
+    busyThinking,
+    busyThinkingStartedAt,
+    busyThinkingEndedAt,
+    busyStreamText,
+    busyActionCount,
     busyTargetedLayers,
   } = useSharedAiState();
   const fileInputRef = useRef(null);
@@ -2510,6 +2854,11 @@ export function AiChatSidebar() {
               busyModelName={busyModelName}
               busyStartedAt={busyStartedAt}
               busyStage={busyStage}
+              busyThinking={busyThinking}
+              busyThinkingStartedAt={busyThinkingStartedAt}
+              busyThinkingEndedAt={busyThinkingEndedAt}
+              busyStreamText={busyStreamText}
+              busyActionCount={busyActionCount}
               busyTargetedLayers={busyTargetedLayers}
               settings={activeSettings}
               onReapplyCanvas={applyPayloadToLiveCanvas}
