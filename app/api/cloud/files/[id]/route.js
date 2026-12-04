@@ -13,6 +13,11 @@ import {
 } from "@/lib/cloudflare-server";
 import { collectMediaUrlsFromDoc } from "@/lib/doc-assets";
 import { docToRow, rowToDoc, rowToMeta } from "@/lib/rows";
+import { createScratchpadDoc } from "@/lib/sample-doc";
+import {
+  ensureShareTokens,
+  sanitizeShareForResponse,
+} from "@/lib/share-links";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,13 +42,97 @@ function hydrateRow(raw) {
   };
 }
 
-function canReadRow(row, user) {
+function isPermanentScratchpadRow(row) {
   if (!row) return false;
-  if (user && row.owner_id === user.id) return true;
-  return row.share?.access === "anyone";
+  return Boolean(
+    String(row.id || "").startsWith("file-scratchpad") ||
+      row.is_scratchpad === 1 ||
+      row.is_scratchpad === true ||
+      row.doc?.isScratchpad ||
+      String(row.title || "").trim().toLowerCase() === "scratchpad",
+  );
 }
 
-export async function GET(_request, { params }) {
+async function resolveFileAccess(row, user, shareToken = "") {
+  if (!row) {
+    return { canRead: false, canWrite: false, isOwner: false, role: null };
+  }
+  const share = ensureShareTokens(row.share);
+  const access = share.access;
+  const perm = share.permission;
+  const rawViewToken =
+    typeof row.share?.viewToken === "string" ? row.share.viewToken : share.viewToken;
+  const rawEditToken =
+    typeof row.share?.editToken === "string" ? row.share.editToken : share.editToken;
+  const token = typeof shareToken === "string" ? shareToken.trim() : "";
+
+  const isOwnerSession = Boolean(user && row.owner_id === user.id);
+  if (isOwnerSession) {
+    // Allow owners opening their own view-only share URL to preview exact view-only mode.
+    if (token && rawViewToken && token === rawViewToken) {
+      return { canRead: true, canWrite: false, isOwner: false, role: "view" };
+    }
+    return { canRead: true, canWrite: true, isOwner: true, role: "owner" };
+  }
+
+  if (access === "private") {
+    return { canRead: false, canWrite: false, isOwner: false, role: null };
+  }
+
+  let teamMember = null;
+  if (user?.email) {
+    teamMember = await d1First(
+      "SELECT id, role FROM team_members WHERE owner_id = ? AND LOWER(email) = LOWER(?) AND status = 'Active' LIMIT 1",
+      [row.owner_id, user.email],
+    );
+  }
+
+  if (access === "team" && !teamMember) {
+    return { canRead: false, canWrite: false, isOwner: false, role: null };
+  }
+
+  // If a share token was supplied, validate it matches one of the active links.
+  if (token) {
+    const matchesView = Boolean(rawViewToken && token === rawViewToken);
+    const matchesEdit = Boolean(rawEditToken && token === rawEditToken);
+    if (!matchesView && !matchesEdit) {
+      return { canRead: false, canWrite: false, isOwner: false, role: null };
+    }
+    if (matchesView) {
+      return { canRead: true, canWrite: false, isOwner: false, role: "view" };
+    }
+    // matchesEdit
+    const canWrite =
+      access === "team"
+        ? perm === "edit" && teamMember.role !== "Viewer"
+        : Boolean(user && perm === "edit" && teamMember?.role !== "Viewer");
+    return {
+      canRead: true,
+      canWrite,
+      isOwner: false,
+      role: canWrite ? "edit" : "view",
+    };
+  }
+
+  if (access === "team") {
+    const canWrite = perm === "edit" && teamMember.role !== "Viewer";
+    return { canRead: true, canWrite, isOwner: false, role: canWrite ? "edit" : "view" };
+  }
+
+  // access === "anyone" without a token: only non-Viewer team members get write access;
+  // public visitors must use ?share=<editToken> to edit (prevents stripping ?share=<viewToken>).
+  const canWrite = Boolean(
+    user && perm === "edit" && teamMember && teamMember.role !== "Viewer",
+  );
+  return {
+    canRead: true,
+    canWrite,
+    isOwner: false,
+    role: canWrite ? "edit" : "view",
+  };
+}
+
+export async function GET(request, { params }) {
   try {
     if (!isD1Configured()) {
       return NextResponse.json(
@@ -52,17 +141,68 @@ export async function GET(_request, { params }) {
       );
     }
     const { id } = await params;
+    const shareToken = new URL(request.url).searchParams.get("share") || "";
     const user = await getSessionUser();
     const raw = await d1First("SELECT * FROM files WHERE id = ? LIMIT 1", [id]);
     const row = hydrateRow(raw);
 
-    if (!canReadRow(row, user)) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!row) {
+      return NextResponse.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
     }
 
+    // Backfill viewToken & editToken on older rows once so both distinct share links work.
+    if (!row.share?.viewToken || !row.share?.editToken || row.share.viewToken === row.share.editToken) {
+      const normalizedShare = ensureShareTokens(row.share);
+      row.share = normalizedShare;
+      await d1Query("UPDATE files SET share = ? WHERE id = ?", [
+        JSON.stringify(normalizedShare),
+        id,
+      ]);
+    }
+
+    const access = await resolveFileAccess(row, user, shareToken);
+    if (!access.canRead) {
+      if (!user) {
+        return NextResponse.json(
+          { error: "Sign in required to access this file", code: "UNAUTHORIZED" },
+          { status: 401 },
+        );
+      }
+      return NextResponse.json(
+        { error: "You don't have permission to view this file", code: "FORBIDDEN" },
+        { status: 403 },
+      );
+    }
+
+    // One-time upgrade for untouched blank legacy Scratchpads so every account sees the platform card.
+    const rawRootCount = row.doc?.pages?.[0]?.rootNodeIds?.length || 0;
+    const rawNodeCount = Object.keys(row.doc?.nodes || {}).length;
+    if (
+      isPermanentScratchpadRow(row) &&
+      rawRootCount === 0 &&
+      rawNodeCount === 0 &&
+      !row.doc?.scratchpadSeeded
+    ) {
+      const upgraded = createScratchpadDoc(row.id, row.title || "Scratchpad");
+      row.doc = upgraded;
+      const now = new Date().toISOString();
+      await d1Query("UPDATE files SET doc = ?, updated_at = ? WHERE id = ?", [
+        JSON.stringify(upgraded),
+        now,
+        id,
+      ]);
+    }
+
+    const baseMeta = rowToMeta(row);
     return NextResponse.json({
       doc: rowToDoc(row),
-      meta: rowToMeta(row),
+      meta: {
+        ...baseMeta,
+        share: sanitizeShareForResponse(row.share, access.isOwner),
+        role: access.role,
+        canEdit: access.canWrite,
+        isOwner: access.isOwner,
+      },
       versions: Array.isArray(row.versions) ? row.versions : [],
     });
   } catch (err) {
@@ -88,19 +228,29 @@ export async function PUT(request, { params }) {
     }
 
     const { id } = await params;
+    const shareToken = new URL(request.url).searchParams.get("share") || "";
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
     const existingRaw = await d1First(
-      "SELECT id, owner_id, title, share, archived, swatch, created_at, updated_at FROM files WHERE id = ? LIMIT 1",
+      `SELECT id, owner_id, title, share, archived, swatch, created_at, updated_at,
+              json_extract(doc, '$.isScratchpad') AS is_scratchpad
+       FROM files WHERE id = ? LIMIT 1`,
       [id],
     );
     const existing = hydrateRow(existingRaw);
 
-    if (existing && existing.owner_id !== user.id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    let access = { canRead: true, canWrite: true, isOwner: true, role: "owner" };
+    if (existing) {
+      access = await resolveFileAccess(existing, user, shareToken);
+      if (!access.canWrite) {
+        return NextResponse.json(
+          { error: "Read-only access — you cannot edit this file" },
+          { status: 403 },
+        );
+      }
     }
 
     const now = new Date().toISOString();
@@ -111,8 +261,8 @@ export async function PUT(request, { params }) {
       }
       const versions = Array.isArray(body.versions) ? body.versions : [];
       await d1Query(
-        "UPDATE files SET versions = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
-        [JSON.stringify(versions), now, id, user.id],
+        "UPDATE files SET versions = ?, updated_at = ? WHERE id = ?",
+        [JSON.stringify(versions), now, id],
       );
       return NextResponse.json({ ok: true });
     }
@@ -122,21 +272,46 @@ export async function PUT(request, { params }) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
       }
       const patch = body.patch ?? {};
+      if (
+        !access.isOwner &&
+        (patch.share !== undefined || patch.archived !== undefined || patch.swatch !== undefined)
+      ) {
+        return NextResponse.json(
+          { error: "Only the file owner can change share or archive settings" },
+          { status: 403 },
+        );
+      }
+      if (patch.archived === true && isPermanentScratchpadRow(existing)) {
+        return NextResponse.json(
+          { error: "Scratchpad is permanent and cannot be archived" },
+          { status: 400 },
+        );
+      }
       const nextThumbnail = typeof patch.thumbnail === "string" ? patch.thumbnail : undefined;
+      const nextShare =
+        patch.share !== undefined
+          ? ensureShareTokens(
+              { ...(existing.share || {}), ...patch.share },
+              { forceRotate: Boolean(patch.share?.rotateTokens) },
+            )
+          : ensureShareTokens(existing.share);
       const nextMeta = {
         ...rowToMeta(existing),
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.archived !== undefined ? { archived: Boolean(patch.archived) } : {}),
-        ...(patch.share !== undefined ? { share: patch.share } : {}),
+        share: nextShare,
         ...(patch.swatch !== undefined ? { swatch: patch.swatch } : {}),
         ...(nextThumbnail ? { thumbnail: nextThumbnail } : {}),
+        role: access.role,
+        canEdit: access.canWrite,
+        isOwner: access.isOwner,
         updatedAt: now,
       };
       if (nextThumbnail) {
         await d1Query(
           `UPDATE files
            SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?, doc = json_set(COALESCE(doc, '{}'), '$.thumbnail', ?)
-           WHERE id = ? AND owner_id = ?`,
+           WHERE id = ?`,
           [
             nextMeta.title,
             nextMeta.archived ? 1 : 0,
@@ -145,14 +320,13 @@ export async function PUT(request, { params }) {
             now,
             nextThumbnail,
             id,
-            user.id,
           ],
         );
       } else {
         await d1Query(
           `UPDATE files
            SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?
-           WHERE id = ? AND owner_id = ?`,
+           WHERE id = ?`,
           [
             nextMeta.title,
             nextMeta.archived ? 1 : 0,
@@ -160,11 +334,15 @@ export async function PUT(request, { params }) {
             nextMeta.swatch ?? null,
             now,
             id,
-            user.id,
           ],
         );
       }
-      return NextResponse.json({ meta: nextMeta });
+      return NextResponse.json({
+        meta: {
+          ...nextMeta,
+          share: sanitizeShareForResponse(nextMeta.share, access.isOwner),
+        },
+      });
     }
 
     // Default: upsert document
@@ -173,14 +351,19 @@ export async function PUT(request, { params }) {
       return NextResponse.json({ error: "Invalid document" }, { status: 400 });
     }
 
-    const meta = existing ? rowToMeta(existing) : null;
-    const row = docToRow({ ...doc, id, updatedAt: now }, meta, user.id);
+    const ownerId = existing ? existing.owner_id : user.id;
+    const existingMeta = existing ? rowToMeta(existing) : null;
+    const meta = {
+      ...(existingMeta || {}),
+      share: ensureShareTokens(existingMeta?.share || { access: "team", permission: "edit" }),
+    };
+    const row = docToRow({ ...doc, id, updatedAt: now }, meta, ownerId);
 
     if (existing) {
       await d1Query(
         `UPDATE files
          SET title = ?, doc = ?, share = ?, archived = ?, swatch = ?, updated_at = ?
-         WHERE id = ? AND owner_id = ?`,
+         WHERE id = ?`,
         [
           row.title,
           JSON.stringify(row.doc),
@@ -189,7 +372,6 @@ export async function PUT(request, { params }) {
           row.swatch ?? null,
           now,
           id,
-          user.id,
         ],
       );
     } else {
@@ -210,7 +392,15 @@ export async function PUT(request, { params }) {
       );
     }
 
-    return NextResponse.json({ ok: true, meta: rowToMeta(row) });
+    return NextResponse.json({
+      ok: true,
+      meta: {
+        ...rowToMeta(row),
+        role: access.role,
+        canEdit: access.canWrite,
+        isOwner: access.isOwner,
+      },
+    });
   } catch (err) {
     console.error("canvas-tool: D1 saveFile failed", err);
     return NextResponse.json(
@@ -235,7 +425,8 @@ export async function DELETE(_request, { params }) {
 
     const { id } = await params;
     const existingRaw = await d1First(
-      "SELECT owner_id, doc FROM files WHERE id = ? LIMIT 1",
+      `SELECT owner_id, title, doc, json_extract(doc, '$.isScratchpad') AS is_scratchpad
+       FROM files WHERE id = ? LIMIT 1`,
       [id],
     );
     if (!existingRaw) {
@@ -243,6 +434,12 @@ export async function DELETE(_request, { params }) {
     }
     if (existingRaw.owner_id !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (isPermanentScratchpadRow({ ...existingRaw, id })) {
+      return NextResponse.json(
+        { error: "Scratchpad is permanent and cannot be deleted" },
+        { status: 400 },
+      );
     }
 
     await d1Query("DELETE FROM files WHERE id = ? AND owner_id = ?", [

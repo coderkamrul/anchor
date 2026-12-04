@@ -59,8 +59,10 @@ import {
   loadAiThreadsLocal,
   resolveActiveModelKey,
   saveAiSettings,
+  saveAiSettingsToDb,
   saveAiThreadToDb,
   saveAiThreadsLocal,
+  syncAiSettingsWithDb,
   uploadChatImageToCloud,
 } from "@/lib/ai-models";
 import {
@@ -74,6 +76,7 @@ import {
 import { MAX_PLACED_EDGE, capSize } from "@/lib/images";
 import { parseHtmlToCanvasNodes } from "@/lib/htmlToCanvasNodes";
 import AiSettingsModal, { discoverModelsForProvider } from "./AiSettingsModal";
+import { useSession } from "@/lib/auth";
 
 // ---------------------------------------------------------------------------
 // Shared client state across Floating Bar <-> Stacked Sidebar <-> Settings Modal
@@ -325,10 +328,16 @@ function useSharedAiState() {
 }
 
 function updateSettingsEverywhere(nextSettings) {
-  const saved = saveAiSettings(nextSettings);
+  const prevOwner = sharedState.settings?.ownerUserId || loadAiSettings().ownerUserId || null;
+  const enriched =
+    nextSettings && typeof nextSettings === "object" && !nextSettings.ownerUserId && prevOwner
+      ? { ...nextSettings, ownerUserId: prevOwner }
+      : nextSettings;
+  const saved = saveAiSettings(enriched);
   useEditorStore.getState().setAiWidgetMode(saved.widgetMode);
   useEditorStore.getState().setAiSidebarWidth(saved.sidebarWidth);
   updateShared({ settings: saved });
+  void saveAiSettingsToDb(saved);
 }
 
 /**
@@ -3250,13 +3259,22 @@ export function AiChatSidebar() {
 export function AiSettingsHost() {
   const aiSettingsOpen = useEditorStore((s) => s.aiSettingsOpen);
   const { settings } = useSharedAiState();
+  const { status, user } = useSession();
+  const lastSyncedIdentityRef = useRef(null);
 
   useEffect(() => {
-    if (autoDiscoveredOnce || typeof window === "undefined") return;
+    if (typeof window === "undefined" || status === "loading") return;
+    const identity = status === "signed-in" && user?.id ? user.id : "guest";
+    if (lastSyncedIdentityRef.current === identity && autoDiscoveredOnce) return;
+    lastSyncedIdentityRef.current = identity;
     autoDiscoveredOnce = true;
-    const current = loadAiSettings();
+
     (async () => {
-      let rolling = current;
+      const { settings: synced } = await syncAiSettingsWithDb();
+      let rolling = synced || loadAiSettings();
+      useEditorStore.getState().setAiWidgetMode(rolling.widgetMode);
+      useEditorStore.getState().setAiSidebarWidth(rolling.sidebarWidth);
+      updateShared({ settings: rolling });
       for (const prov of AI_PROVIDERS) {
         const hasKeys = getActiveKeysForProvider(rolling, prov.id).length > 0;
         const cached = rolling.discoveredModelsByProvider?.[prov.id];
@@ -3268,7 +3286,7 @@ export function AiSettingsHost() {
         }
       }
     })();
-  }, []);
+  }, [status, user?.id]);
 
   return (
     <AiSettingsModal
@@ -3276,6 +3294,7 @@ export function AiSettingsHost() {
       onClose={() => useEditorStore.getState().setAiSettingsOpen(false)}
       settings={settings || loadAiSettings()}
       onUpdateSettings={updateSettingsEverywhere}
+      isDbSynced={Boolean(status === "signed-in" && user?.id)}
     />
   );
 }

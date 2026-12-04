@@ -107,6 +107,7 @@ export default function AiSettingsModal({
   onClose,
   settings,
   onUpdateSettings,
+  isDbSynced = false,
 }) {
   const [selectedProviderId, setSelectedProviderId] = useState("google");
   const [newKeyValue, setNewKeyValue] = useState("");
@@ -274,9 +275,18 @@ export default function AiSettingsModal({
       >
         {/* Clean Minimal Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--line)] bg-[var(--surface-content)]">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <KeyRound size={15} className="text-[var(--text-2)]" />
             <h2 className="text-[13px] font-semibold">AI Models & API Keys</h2>
+            <span
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium border ${
+                isDbSynced || settings?.ownerUserId
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : "border-[var(--line)] bg-[var(--surface-panel)] text-[var(--text-2)]"
+              }`}
+            >
+              {isDbSynced || settings?.ownerUserId ? "Cloud DB synced" : "Local browser"}
+            </span>
           </div>
           <button
             type="button"

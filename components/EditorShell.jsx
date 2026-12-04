@@ -58,13 +58,14 @@ import {
   createBlankDoc,
   duplicateFile,
   ensureSeeded,
-  loadFile,
   loadFileMeta,
+  loadFileWithAccess,
   loadVersions,
   saveFile,
   saveVersions,
   updateFileMeta,
 } from "@/lib/persistence";
+import { buildShareUrl, ensureShareTokens } from "@/lib/share-links";
 import {
   THUMBNAIL_VERSION,
   captureCanvasThumbnail,
@@ -297,12 +298,18 @@ function FileTitle({ fileId, meta, setMeta }) {
   const title = useEditorStore((s) => s.doc.title);
   const setFileTitle = useEditorStore((s) => s.setFileTitle);
   const previewing = useEditorStore((s) => !!s.previewVersionId);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
+  const locked = previewing || viewOnly;
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
   useEffect(() => {
     if (!focused) setText(title || meta?.title || "");
   }, [title, meta?.title, focused]);
   const commit = async () => {
+    if (locked) {
+      setText(title || meta?.title || "");
+      return;
+    }
     const next = text.trim();
     if (next && next !== (title || meta?.title)) {
       setFileTitle(next);
@@ -323,7 +330,7 @@ function FileTitle({ fileId, meta, setMeta }) {
   return (
     <input
       value={text}
-      disabled={previewing}
+      disabled={locked}
       onFocus={() => setFocused(true)}
       onBlur={() => {
         setFocused(false);
@@ -339,51 +346,101 @@ function FileTitle({ fileId, meta, setMeta }) {
         }
       }}
       className="h-7 w-52 rounded-[var(--radius-md)] bg-transparent px-1 font-medium outline-none hover:bg-[var(--surface-hover)] focus:bg-[var(--surface-content)] disabled:opacity-50"
-      title={previewing ? "File title (locked while previewing)" : "Rename file"}
+      title={
+        previewing
+          ? "File title (locked while previewing)"
+          : viewOnly
+          ? "File title (view only)"
+          : "Rename file"
+      }
     />
   );
 }
 
 /**
  * Share popover (Phase 2 overlay language: white panel, radius, soft
- * shadow, no backdrop dimming). The settings persist with the file in
- * both modes, but link access is NOT enforced yet: locally there is no
- * sign-in at all, and remotely RLS keeps files owner-only until a
- * share-token design lands.
+ * shadow, no backdrop dimming). Enforces file access permissions:
+ * - "private": only the owner can open
+ * - "team": owner + members in team_members
+ * - "anyone": public viewers, plus signed-in editors when permission === "edit"
  */
 function SharePopover({ fileId, meta, setMeta }) {
   const [open, setOpen] = useState(false);
-  const [fallbackUrl, setFallbackUrl] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(null);
   const showToast = useEditorStore((s) => s.showToast);
-  const share = meta?.share ?? { access: "anyone", permission: "edit" };
+  const fileAccess = useEditorStore((s) => s.fileAccess);
+  const isOwner = meta?.isOwner ?? fileAccess === "owner";
+  const share = isOwner
+    ? ensureShareTokens(meta?.share)
+    : meta?.share ?? { access: "team", permission: "edit" };
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const viewUrl = isOwner ? buildShareUrl(fileId, share.viewToken, origin) : "";
+  const editUrl = isOwner ? buildShareUrl(fileId, share.editToken, origin) : "";
 
   const update = async (patch) => {
-    const next = { ...share, ...patch };
-    const updated = await updateFileMeta(fileId, { share: next });
-    if (updated) setMeta(updated);
-  };
-
-  const copyLink = async () => {
-    const url = window.location.href;
+    if (!isOwner || saving) return;
+    const next = patch?.rotateTokens
+      ? { ...share, rotateTokens: true }
+      : ensureShareTokens({ ...share, ...patch });
+    setSaving(true);
     try {
-      await navigator.clipboard.writeText(url);
-      setFallbackUrl(null);
-      showToast({ message: "Link copied to clipboard" });
-    } catch {
-      // Clipboard blocked (permissions/insecure context): show the URL in
-      // a selectable field instead of failing silently.
-      setFallbackUrl(url);
+      const updated = await updateFileMeta(fileId, { share: next });
+      if (updated) {
+        setMeta(updated);
+        showToast({
+          message: patch?.rotateTokens
+            ? "New view and edit links generated"
+            : "Share settings updated",
+        });
+      } else {
+        showToast({ message: "Could not update share settings" });
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
+  const copyShareUrl = async (url, key, label) => {
+    if (!url) return;
+    if (isOwner && (!meta?.share?.viewToken || !meta?.share?.editToken)) {
+      await updateFileMeta(fileId, { share }).then((updated) => {
+        if (updated) setMeta(updated);
+      });
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+      showToast({ message: `${label} copied to clipboard` });
+    } catch {
+      showToast({ message: "Copy failed — select and copy the URL field" });
+    }
+  };
+
+  const accessSummary = !isOwner
+    ? fileAccess === "view"
+      ? "You have view-only access. Duplicate this file to edit your own copy."
+      : "You have edit access to this shared file. Only the owner can change share settings."
+    : share.access === "private"
+    ? "Only you (the file owner) can open this file."
+    : share.access === "team"
+    ? share.permission === "view"
+      ? "Team members can open the view-only link. Edit link is paused."
+      : "View-only link stays read-only; Edit link lets non-Viewer team members edit."
+    : share.permission === "view"
+    ? "Anyone with the View-only link can inspect & duplicate. Edit link is paused."
+    : "View-only link is read-only for everyone; Edit link lets signed-in users edit.";
+
   const selectCls =
-    "h-[var(--row-field-h)] w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2";
+    "h-[var(--row-field-h)] w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 disabled:opacity-60";
 
   return (
     <div className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="h-7 rounded-[var(--radius-lg)] px-3 font-medium"
+        className="h-7 rounded-[var(--radius-lg)] px-3 font-medium cursor-pointer"
         style={{
           background: "var(--btn-primary-bg)",
           color: "var(--btn-primary-text)",
@@ -394,57 +451,157 @@ function SharePopover({ fileId, meta, setMeta }) {
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-40 mt-1 w-[300px] rounded-[var(--radius-xl)] border border-[var(--line)] bg-[var(--surface-content)] p-3 shadow-xl">
-            <div className="mb-2 font-medium">Share this file</div>
-            <label className="mb-2 flex flex-col gap-1">
-              <span className="text-[var(--type-micro)] text-[var(--text-2)]">
-                Who can access
+          <div className="absolute right-0 z-40 mt-1 w-[328px] rounded-[var(--radius-xl)] border border-[var(--line)] bg-[var(--surface-content)] p-3 shadow-xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="font-medium">Share this file</span>
+              <span className="rounded-full border border-[var(--line)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-2)]">
+                {isOwner
+                  ? "Owner"
+                  : fileAccess === "view"
+                  ? "View only"
+                  : "Can edit"}
               </span>
-              <select
-                value={share.access}
-                onChange={(e) => update({ access: e.target.value })}
-                className={selectCls}
-              >
-                <option value="anyone">Anyone with the link</option>
-                <option value="team">Team members only</option>
-              </select>
-            </label>
-            <label className="mb-3 flex flex-col gap-1">
-              <span className="text-[var(--type-micro)] text-[var(--text-2)]">
-                Permission
-              </span>
-              <select
-                value={share.permission}
-                onChange={(e) => update({ permission: e.target.value })}
-                className={selectCls}
-              >
-                <option value="edit">Can edit</option>
-                <option value="view">Can view</option>
-              </select>
-            </label>
-            {fallbackUrl ? (
-              <input
-                value={fallbackUrl}
-                readOnly
-                autoFocus
-                onFocus={(e) => e.currentTarget.select()}
-                className="h-8 w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-card)] px-2 text-[var(--type-label)] outline-none"
-              />
+            </div>
+            {isOwner ? (
+              <>
+                <label className="mb-2 flex flex-col gap-1">
+                  <span className="text-[var(--type-micro)] text-[var(--text-2)]">
+                    Who can access
+                  </span>
+                  <select
+                    value={share.access}
+                    disabled={saving}
+                    onChange={(e) => update({ access: e.target.value })}
+                    className={selectCls}
+                  >
+                    <option value="private">Only me (private)</option>
+                    <option value="team">Team members only</option>
+                    <option value="anyone">Anyone with the link</option>
+                  </select>
+                </label>
+                {share.access !== "private" && (
+                  <>
+                    <label className="mb-3 flex flex-col gap-1">
+                      <span className="text-[var(--type-micro)] text-[var(--text-2)]">
+                        Link editing access
+                      </span>
+                      <select
+                        value={share.permission}
+                        disabled={saving}
+                        onChange={(e) => update({ permission: e.target.value })}
+                        className={selectCls}
+                      >
+                        <option value="edit">Allow view-only &amp; edit links</option>
+                        <option value="view">View-only links only</option>
+                      </select>
+                    </label>
+
+                    <div className="space-y-2 border-t border-[var(--line)] pt-2.5">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-[var(--type-micro)]">
+                          <span className="font-medium text-[var(--text-1)]">
+                            View-only link
+                          </span>
+                          <span className="text-[var(--text-2)]">Can view</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            value={viewUrl}
+                            readOnly
+                            onFocus={(e) => e.currentTarget.select()}
+                            data-testid="share-view-url"
+                            className="h-7 min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-card)] px-2 text-[11px] text-[var(--text-2)] outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              copyShareUrl(viewUrl, "view", "View-only link")
+                            }
+                            data-testid="copy-view-link"
+                            className="h-7 shrink-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] px-2.5 text-[11px] font-medium hover:bg-[var(--surface-hover)] cursor-pointer disabled:opacity-50"
+                          >
+                            {copiedKey === "view" ? "Copied" : "Copy"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between text-[var(--type-micro)]">
+                          <span className="font-medium text-[var(--text-1)]">
+                            Can-edit link
+                          </span>
+                          <span className="text-[var(--text-2)]">
+                            {share.permission === "edit" ? "Can edit" : "Paused"}
+                          </span>
+                        </div>
+                        {share.permission === "edit" ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              value={editUrl}
+                              readOnly
+                              onFocus={(e) => e.currentTarget.select()}
+                              data-testid="share-edit-url"
+                              className="h-7 min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-card)] px-2 text-[11px] text-[var(--text-2)] outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                copyShareUrl(editUrl, "edit", "Can-edit link")
+                              }
+                              data-testid="copy-edit-link"
+                              className="h-7 shrink-0 rounded-[var(--radius-md)] px-2.5 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                              style={{
+                                background: "var(--btn-primary-bg)",
+                                color: "var(--btn-primary-text)",
+                              }}
+                            >
+                              {copiedKey === "edit" ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="rounded-[var(--radius-md)] border border-dashed border-[var(--line)] px-2 py-1.5 text-[11px] text-[var(--text-2)]">
+                            Set link editing access to allow edit links to copy this URL.
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end pt-0.5">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => update({ rotateTokens: true })}
+                          className="text-[11px] text-[var(--text-2)] hover:text-[var(--text-1)] underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                        >
+                          Reset links
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
             ) : (
               <button
-                onClick={copyLink}
-                className="h-8 w-full rounded-[var(--radius-lg)] font-medium"
+                type="button"
+                onClick={() =>
+                  copyShareUrl(
+                    typeof window !== "undefined" ? window.location.href : "",
+                    "visitor",
+                    "Share link",
+                  )
+                }
+                className="h-8 w-full rounded-[var(--radius-lg)] font-medium cursor-pointer"
                 style={{
                   background: "var(--btn-primary-bg)",
                   color: "var(--btn-primary-text)",
                 }}
               >
-                Copy link
+                {copiedKey === "visitor" ? "Link copied" : "Copy link"}
               </button>
             )}
             <p className="mt-2 text-[var(--type-micro)] text-[var(--text-2)]">
-              Settings are saved with the file, but link access isn&apos;t
-              enforced yet — files stay private to their owner.
+              {accessSummary}
             </p>
           </div>
         </>
@@ -529,6 +686,8 @@ function TopBar({ fileId, meta, setMeta }) {
   // M7: while a version preview is up, the editing controls are
   // disabled — the snapshot on canvas is not the live document.
   const previewing = useEditorStore((s) => !!s.previewVersionId);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
+  const locked = previewing || viewOnly;
   const versionCount = useEditorStore((s) => s.versions.length);
 
   const iconBtn =
@@ -550,7 +709,7 @@ function TopBar({ fileId, meta, setMeta }) {
       <button
         className={iconBtn}
         title="Undo (Ctrl+Z)"
-        disabled={!canUndo || previewing}
+        disabled={!canUndo || locked}
         onClick={undo}
       >
         <Undo2 size={15} />
@@ -558,7 +717,7 @@ function TopBar({ fileId, meta, setMeta }) {
       <button
         className={iconBtn}
         title="Redo (Ctrl+Shift+Z)"
-        disabled={!canRedo || previewing}
+        disabled={!canRedo || locked}
         onClick={redo}
       >
         <Redo2 size={15} />
@@ -657,6 +816,73 @@ function PreviewBanner() {
         onClick={() => st.setPreviewVersion(null)}
       >
         Back to current
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Floating banner shown at top-center of canvas when the visitor only has
+ * read-only ("view") permission on a shared file.
+ */
+function ViewOnlyBanner({ fileId, isSignedIn, configured, router }) {
+  const [duplicating, setDuplicating] = useState(false);
+  const showToast = useEditorStore((s) => s.showToast);
+
+  const handleDuplicate = async () => {
+    if (configured && !isSignedIn) {
+      const nextUrl =
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : `/file/${fileId}`;
+      router.push(`/login?next=${encodeURIComponent(nextUrl)}`);
+      return;
+    }
+    if (duplicating) return;
+    setDuplicating(true);
+    try {
+      const st = useEditorStore.getState();
+      const copy = await duplicateFile(fileId, st.doc, st.doc?.title);
+      if (copy?.id) {
+        router.push(`/file/${copy.id}`);
+      } else {
+        showToast({ message: "Could not duplicate this file" });
+      }
+    } catch {
+      showToast({ message: "Could not duplicate this file" });
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
+  return (
+    <div
+      className="absolute top-3 left-1/2 z-40 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-3 rounded-[var(--radius-xl)] border border-[var(--line)] py-1.5 pr-1.5 pl-3 shadow-xl text-xs"
+      style={{ background: "var(--surface-content)" }}
+      data-testid="view-only-banner"
+    >
+      <Eye size={14} className="shrink-0 text-[var(--text-2)]" />
+      <span className="min-w-0 truncate text-[var(--text-1)]">
+        View only{" "}
+        <span className="text-[var(--text-2)]">
+          · Duplicate to make edits in your own workspace
+        </span>
+      </span>
+      <button
+        type="button"
+        disabled={duplicating}
+        onClick={handleDuplicate}
+        className="rounded-[var(--radius-md)] px-2.5 py-1 font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+        style={{
+          background: "var(--btn-primary-bg)",
+          color: "var(--btn-primary-text)",
+        }}
+      >
+        {duplicating
+          ? "Duplicating…"
+          : configured && !isSignedIn
+          ? "Sign in to duplicate"
+          : "Duplicate to my files"}
       </button>
     </div>
   );
@@ -1043,6 +1269,7 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
   const reparentNode = useEditorStore((s) => s.reparentNode);
   // M7: inert while a version preview is up (read-only snapshot).
   const previewing = useEditorStore((s) => !!s.previewVersionId);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
 
   const currentTitle = doc.title || meta?.title || "Untitled";
   const [pageContextMenu, setPageContextMenu] = useState(null);
@@ -1054,6 +1281,7 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
 
   const commitTitle = async () => {
     setIsEditingTitle(false);
+    if (previewing || viewOnly) return;
     const next = tempTitle.trim();
     if (next && next !== currentTitle) {
       setFileTitle(next);
@@ -1573,11 +1801,16 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
               ) : (
                 <div
                   onClick={() => {
+                    if (previewing || viewOnly) return;
                     setTempTitle(currentTitle);
                     setIsEditingTitle(true);
                   }}
-                  className="truncate font-medium text-[13px] text-[var(--text-1)] cursor-text px-1 py-0.5 rounded hover:bg-[var(--surface-hover)] border border-transparent transition-colors flex-1"
-                  title="Click to rename"
+                  className={`truncate font-medium text-[13px] text-[var(--text-1)] px-1 py-0.5 rounded border border-transparent transition-colors flex-1 ${
+                    previewing || viewOnly
+                      ? "cursor-default"
+                      : "cursor-text hover:bg-[var(--surface-hover)]"
+                  }`}
+                  title={viewOnly ? "View only" : "Click to rename"}
                 >
                   {currentTitle}
                 </div>
@@ -2727,13 +2960,15 @@ function ToolButtons() {
 }
 
 function Toolbar({ leftCollapsed, onToggleLeftCollapse }) {
-  // M7: inert while a version preview is up (read-only snapshot).
+  // M7: inert while a version preview is up (read-only snapshot) or view-only.
   const previewing = useEditorStore((s) => !!s.previewVersionId);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
+  const locked = previewing || viewOnly;
   return (
     <div
-      aria-disabled={previewing || undefined}
+      aria-disabled={locked || undefined}
       className={`pointer-events-auto flex shrink-0 flex-col items-center border-r border-b border-[var(--line)] bg-[var(--surface-panel)] select-none z-30 font-sans relative rounded-br-xl shadow-[2px_2px_8px_rgba(0,0,0,0.04)] transition-all duration-150 ${
-        previewing ? " pointer-events-none opacity-60" : ""
+        locked ? " pointer-events-none opacity-60" : ""
       }`}
       style={{ width: "var(--layout-toolbar-w)" }}
     >
@@ -2777,6 +3012,7 @@ function FloatingChrome({ meta, fileId, setMeta, onOpenHotkeys }) {
   const docTitle = useEditorStore((s) => s.doc.title);
   const currentTitle = docTitle || meta?.title || "Untitled";
   const setUiMode = useEditorStore((s) => s.setUiMode);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [tempTitle, setTempTitle] = useState("");
@@ -2786,6 +3022,7 @@ function FloatingChrome({ meta, fileId, setMeta, onOpenHotkeys }) {
 
   const commitTitle = async () => {
     setIsEditingTitle(false);
+    if (viewOnly) return;
     const next = tempTitle.trim();
     if (next && next !== currentTitle) {
       useEditorStore.getState().setFileTitle(next);
@@ -2856,11 +3093,16 @@ function FloatingChrome({ meta, fileId, setMeta, onOpenHotkeys }) {
         ) : (
           <div
             onClick={() => {
+              if (viewOnly) return;
               setTempTitle(currentTitle);
               setIsEditingTitle(true);
             }}
-            className="max-w-56 truncate text-[13px] font-medium text-[#18181B] dark:text-zinc-200 hover:bg-[#F4F4F5] dark:hover:bg-zinc-800 px-1.5 py-0.5 rounded cursor-text transition-colors"
-            title="Click to rename"
+            className={`max-w-56 truncate text-[13px] font-medium text-[#18181B] dark:text-zinc-200 px-1.5 py-0.5 rounded transition-colors ${
+              viewOnly
+                ? "cursor-default"
+                : "hover:bg-[#F4F4F5] dark:hover:bg-zinc-800 cursor-text"
+            }`}
+            title={viewOnly ? "View only" : "Click to rename"}
           >
             {currentTitle}
           </div>
@@ -2929,7 +3171,7 @@ const triggerImmediateSave = async (fileId) => {
     autosaveTimer = null;
   }
   const s = useEditorStore.getState();
-  if (s.saveStatus === "saving") return false;
+  if (s.previewVersionId || s.fileAccess === "view" || s.saveStatus === "saving") return false;
   useEditorStore.setState({ saveStatus: "saving" });
   try {
     try {
@@ -2972,15 +3214,18 @@ const triggerImmediateSave = async (fileId) => {
  */
 function SaveButton({ fileId }) {
   const saveStatus = useEditorStore((s) => s.saveStatus);
+  const viewOnly = useEditorStore((s) => s.fileAccess === "view");
   const isSaving = saveStatus === "saving";
   const isUnsaved = saveStatus === "unsaved";
 
   const handleSave = useCallback(() => {
+    if (viewOnly) return false;
     return triggerImmediateSave(fileId);
-  }, [fileId]);
+  }, [fileId, viewOnly]);
 
   // Global Ctrl+S / Cmd+S listener
   useEffect(() => {
+    if (viewOnly) return;
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -2989,7 +3234,19 @@ function SaveButton({ fileId }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSave]);
+  }, [handleSave, viewOnly]);
+
+  if (viewOnly) {
+    return (
+      <span
+        className="flex h-7 items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--surface-content)] px-2.5 text-[11px] font-medium text-[var(--text-2)] select-none"
+        title="You have view-only access to this file"
+      >
+        <Eye size={12} className="shrink-0" />
+        <span>View only</span>
+      </span>
+    );
+  }
 
   return (
     <button
@@ -3162,6 +3419,7 @@ function RightSidebar({ previewing, fileId, meta, setMeta }) {
 export default function EditorShell({ fileId }) {
   const [meta, setMeta] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  const [accessError, setAccessError] = useState(null);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
 
   useEffect(() => {
@@ -3192,6 +3450,8 @@ export default function EditorShell({ fileId }) {
   const connectAgentModalOpen = useEditorStore((s) => s.connectAgentModalOpen);
   // M7: a version preview makes the whole editor read-only (below).
   const previewing = useEditorStore((s) => !!s.previewVersionId);
+  const fileAccess = useEditorStore((s) => s.fileAccess);
+  const viewOnly = fileAccess === "view";
   const router = useRouter();
   const { status, configured, user } = useSession();
 
@@ -3358,7 +3618,7 @@ export default function EditorShell({ fileId }) {
       }
       if (e.key === "Delete" || e.key === "Backspace") {
         const st = useEditorStore.getState();
-        if (st.selection && st.selection.length > 0 && !st.previewVersionId) {
+        if (st.selection && st.selection.length > 0 && !st.previewVersionId && st.fileAccess !== "view") {
           e.preventDefault();
           if (st.editingPathId && st.selectedAnchorIndex != null) {
             st.deletePathAnchor(st.editingPathId, st.selectedAnchorIndex);
@@ -3432,40 +3692,70 @@ export default function EditorShell({ fileId }) {
   // configured + signed in, BroadcastChannel (tab-to-tab) otherwise.
   useCollab(fileId, loaded);
 
-  // Configured mode is gated: no session → sign in first.
-  useEffect(() => {
-    if (status !== "loading" && configured && status === "signed-out") {
-      router.replace("/login");
-    }
-  }, [configured, status, router]);
-
-  // Load this file's document (seed + persist on first visit). Async in
-  // both modes; the "Loading…" overlay covers the wait.
+  // Load this file's document and resolve share/team permissions.
   useEffect(() => {
     if (status === "loading") return;
-    // In configured mode, wait until the session resolves (and exists).
-    if (configured && status !== "signed-in") return;
     let cancelled = false;
+    setLoaded(false);
+    setAccessError(null);
     (async () => {
-      await ensureSeeded();
-      if (cancelled) return;
+      if (!configured || status === "signed-in") {
+        await ensureSeeded();
+        if (cancelled) return;
+      }
+
       const store = useEditorStore.getState();
-      const stored = await loadFile(fileId);
+      const result = await loadFileWithAccess(fileId);
       if (cancelled) return;
-      if (stored) {
-        store.loadDoc(stored, fileId);
-        preloadDocGoogleFonts(stored);
+
+      const currentUrl =
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : `/file/${fileId}`;
+
+      if (result.status === "unauthorized") {
+        router.replace(`/login?next=${encodeURIComponent(currentUrl)}`);
+        return;
+      }
+
+      if (result.status === "forbidden") {
+        setAccessError("forbidden");
+        setLoaded(true);
+        return;
+      }
+
+      let resolvedAccess = "owner";
+      if (result.status === "ok" && result.doc) {
+        resolvedAccess =
+          result.meta?.role ||
+          (result.meta?.canEdit === false ? "view" : "owner");
+        store.loadDoc(result.doc, fileId);
+        store.setFileAccess(resolvedAccess);
+        preloadDocGoogleFonts(result.doc);
         // M7: the file's version history loads alongside the doc (it
         // lives beside the doc in both backends, never inside it).
-        store.setVersions(await loadVersions(fileId));
+        store.setVersions(
+          Array.isArray(result.versions) && result.versions.length > 0
+            ? result.versions
+            : await loadVersions(fileId),
+        );
         if (cancelled) return;
         // The registry title wins (dashboard renames touch the registry);
         // adopt it so the next autosave doesn't write the stale doc title.
-        const m = await loadFileMeta(fileId);
-        if (cancelled) return;
-        if (m && m.title !== stored.title) store.setFileTitle(m.title);
-        setMeta(m);
+        if (
+          result.meta &&
+          result.meta.title !== result.doc.title &&
+          resolvedAccess !== "view"
+        ) {
+          store.setFileTitle(result.meta.title);
+        }
+        setMeta(result.meta);
       } else {
+        // File does not exist yet: signed-out visitors cannot create a blank file.
+        if (configured && status === "signed-out") {
+          router.replace(`/login?next=${encodeURIComponent(`/file/${fileId}`)}`);
+          return;
+        }
         const m = await loadFileMeta(fileId);
         if (cancelled) return;
         const base =
@@ -3473,6 +3763,7 @@ export default function EditorShell({ fileId }) {
             ? structuredClone(sampleDoc)
             : createBlankDoc(fileId, m?.title ?? "Untitled");
         store.loadDoc(base, fileId);
+        store.setFileAccess("owner");
         preloadDocGoogleFonts(base);
         store.setVersions(await loadVersions(fileId));
         if (cancelled) return;
@@ -3480,38 +3771,43 @@ export default function EditorShell({ fileId }) {
         if (cancelled) return;
         setMeta(await loadFileMeta(fileId));
       }
+
       if (!cancelled) {
         setLoaded(true);
-        setTimeout(async () => {
-          if (cancelled) return;
-          const st = useEditorStore.getState();
-          if (!isUsableCapturedThumbnail(st.doc?.thumbnail, st.doc?.thumbnailVersion || 0)) {
-            try {
-              const snap = await captureCanvasThumbnail(st.doc, st.activePageId);
-              if (snap && !cancelled) {
-                st.doc.thumbnail = snap;
-                st.doc.thumbnailVersion = THUMBNAIL_VERSION;
-                await saveFile(fileId, st.doc);
-                await updateFileMeta(fileId, { thumbnail: snap });
-              }
-            } catch (_) {}
-          }
-        }, 1200);
+        if (resolvedAccess !== "view") {
+          setTimeout(async () => {
+            if (cancelled) return;
+            const st = useEditorStore.getState();
+            if (st.fileAccess === "view") return;
+            if (!isUsableCapturedThumbnail(st.doc?.thumbnail, st.doc?.thumbnailVersion || 0)) {
+              try {
+                const snap = await captureCanvasThumbnail(st.doc, st.activePageId);
+                if (snap && !cancelled) {
+                  st.doc.thumbnail = snap;
+                  st.doc.thumbnailVersion = THUMBNAIL_VERSION;
+                  await saveFile(fileId, st.doc);
+                  await updateFileMeta(fileId, { thumbnail: snap });
+                }
+              } catch (_) {}
+            }
+          }, 1200);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [fileId, configured, status]);
+  }, [fileId, configured, status, router]);
 
   // 10s debounced autosave — if any change happens on canvas/page, wait 10s then auto save
   // If the user clicks Save before 10s, triggerImmediateSave fires immediately and cancels this timer
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || viewOnly || accessError) return;
     const unsub = useEditorStore.subscribe((state, prev) => {
       if (state.doc === prev.doc) return;
       if (state.fileId !== fileId) return;
       if (prev.fileId !== fileId) return;
+      if (state.fileAccess === "view") return;
 
       // Mark as unsaved while waiting the 10 seconds
       useEditorStore.setState({ saveStatus: "unsaved" });
@@ -3542,17 +3838,19 @@ export default function EditorShell({ fileId }) {
       }
       unsub();
     };
-  }, [fileId, loaded]);
+  }, [fileId, loaded, viewOnly, accessError]);
 
   // M7: version history persists through its OWN debounced path —
   // versions are file-level state beside the doc, so the doc autosave
   // above (and the M6 collab broadcast, also keyed on doc identity)
   // never sees a versions change.
   useEffect(() => {
+    if (viewOnly || accessError) return;
     let timer = null;
     const unsub = useEditorStore.subscribe((state, prev) => {
       if (state.versions === prev.versions) return;
       if (state.fileId !== fileId) return;
+      if (state.fileAccess === "view") return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         saveVersions(fileId, useEditorStore.getState().versions).catch(
@@ -3564,7 +3862,7 @@ export default function EditorShell({ fileId }) {
       clearTimeout(timer);
       unsub();
     };
-  }, [fileId]);
+  }, [fileId, viewOnly, accessError]);
 
   // M7: automatic versions, riding the same doc-change seam as the
   // autosave. When the doc changes and the newest version is at least
@@ -3575,17 +3873,18 @@ export default function EditorShell({ fileId }) {
   // own history). Appending a version changes no doc state, so this
   // cannot trigger itself, the autosave, or a collab broadcast.
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || viewOnly || accessError) return;
     const unsub = useEditorStore.subscribe((state, prev) => {
       if (state.doc === prev.doc) return;
       if (state.fileId !== fileId) return;
       if (state.previewVersionId) return;
+      if (state.fileAccess === "view") return;
       if (state.lastDocOrigin === "remote") return;
       if (!shouldAutoVersion(state.versions, Date.now())) return;
       state.addAutoVersion();
     });
     return unsub;
-  }, [fileId, loaded]);
+  }, [fileId, loaded, viewOnly, accessError]);
 
   // Auto-expand disabled so hide-UI mode stays hidden until user explicitly shows UI
   // via "Show UI", FloatingChrome badge, or "." hotkey
@@ -3612,6 +3911,14 @@ export default function EditorShell({ fileId }) {
           <Viewport />
           <HistoryPanel />
           {previewing && <PreviewBanner />}
+          {viewOnly && !previewing && !accessError && (
+            <ViewOnlyBanner
+              fileId={fileId}
+              isSignedIn={status === "signed-in"}
+              configured={configured}
+              router={router}
+            />
+          )}
           {uiMode !== "full" && (
             <FloatingChrome
               meta={meta}
@@ -3660,12 +3967,14 @@ export default function EditorShell({ fileId }) {
               />
             </div>
           )}
-          <div className="pointer-events-auto h-full shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
-            <AiChatSidebar />
-          </div>
+          {!viewOnly && !accessError && (
+            <div className="pointer-events-auto h-full shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
+              <AiChatSidebar />
+            </div>
+          )}
         </div>
       </div>
-      <AiChatFloating />
+      {!viewOnly && !accessError && <AiChatFloating />}
       <AiSettingsHost />
       <ToastView />
       <HotkeysDialog
@@ -3788,6 +4097,51 @@ export default function EditorShell({ fileId }) {
                 className="h-8 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 {leavingWithSave ? "Saving…" : "Save & leave"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {loaded && accessError === "forbidden" && (
+        <div
+          className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--surface-panel)] p-6"
+          data-testid="access-denied-overlay"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface-content)] p-6 text-center shadow-xl">
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-panel)] text-[var(--text-2)]">
+              <Lock size={18} />
+            </div>
+            <h2 className="text-base font-semibold text-[var(--text-1)]">
+              You don&apos;t have access to this file
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-2)]">
+              This design is restricted by its owner. Ask the owner to share it
+              with your account or switch link access to anyone.
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => router.push("/dashboard")}
+                className="h-8 rounded-lg border border-[var(--line)] px-3.5 text-xs font-medium text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              >
+                Back to files
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const currentUrl =
+                    typeof window !== "undefined"
+                      ? `${window.location.pathname}${window.location.search}`
+                      : `/file/${fileId}`;
+                  router.push(`/login?next=${encodeURIComponent(currentUrl)}`);
+                }}
+                className="h-8 rounded-lg px-3.5 text-xs font-medium cursor-pointer"
+                style={{
+                  background: "var(--btn-primary-bg)",
+                  color: "var(--btn-primary-text)",
+                }}
+              >
+                Switch account
               </button>
             </div>
           </div>

@@ -145,7 +145,7 @@ export default function HomePage() {
           </section>
 
           {/* ARCHITECTURAL BLUEPRINT GRID */}
-          <section className="mx-auto w-full max-w-[1080px] min-[1360px]:max-w-[1321px] px-4 sm:px-7 min-[1360px]:px-0 pb-24 lg:pb-32">
+          <section className="mx-auto w-full max-w-[1321px] px-4 sm:px-7 min-[1360px]:px-0 pb-24 lg:pb-32">
             <div className="grid grid-cols-1 md:grid-cols-2 border-t border-l border-[#D7D7D6] dark:border-[#222222]">
               {/* CELL 1: Capabilities Strip + Introducing Anchor Desktop */}
               <div className="relative md:col-span-2 border-r border-b border-[#D7D7D6] dark:border-[#222222] bg-transparent">
@@ -281,8 +281,8 @@ export default function HomePage() {
                   </motion.div>
                 </div>
 
-                {/* Showcase 1: Continuous Loop Dark Anchor Stage */}
-                <div className="px-4 sm:px-10 pb-12 lg:pb-16">
+                {/* Showcase 1: Continuous Loop Anchor Studio Stage */}
+                <div className="px-6 md:px-14 pb-12 lg:pb-16">
                   <ContinuousLoopStage />
                 </div>
               </div>

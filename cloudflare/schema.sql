@@ -83,3 +83,9 @@ CREATE TABLE IF NOT EXISTS team_members (
 
 CREATE INDEX IF NOT EXISTS team_members_owner_idx
   ON team_members (owner_id);
+
+CREATE TABLE IF NOT EXISTS user_ai_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  settings TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);

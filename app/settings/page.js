@@ -26,6 +26,16 @@ import DashboardShell, {
 import { signOut, useSession } from "@/lib/auth";
 import { planOf } from "@/lib/plans";
 import { useThemeMode } from "@/lib/theme-mode";
+import {
+  DEFAULT_AI_SETTINGS,
+  getActiveKeysForProvider,
+  AI_PROVIDERS,
+  loadAiSettings,
+  saveAiSettings,
+  saveAiSettingsToDb,
+  syncAiSettingsWithDb,
+} from "@/lib/ai-models";
+import AiSettingsModal from "@/components/AiSettingsModal";
 
 const TRANSITION_CLS =
   "transition-[background-color,border-color,color,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]";
@@ -52,6 +62,36 @@ function SettingsContent() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [aiSettings, setAiSettings] = useState(DEFAULT_AI_SETTINGS);
+  const [aiKeysModalOpen, setAiKeysModalOpen] = useState(false);
+
+  useEffect(() => {
+    setAiSettings(loadAiSettings());
+    if (status === "loading") return;
+    let cancelled = false;
+    syncAiSettingsWithDb().then(({ settings: synced }) => {
+      if (!cancelled && synced) setAiSettings(synced);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, user?.id]);
+
+  const totalActiveAiKeys = AI_PROVIDERS.reduce(
+    (sum, prov) => sum + getActiveKeysForProvider(aiSettings, prov.id).length,
+    0,
+  );
+
+  const handleUpdateAiSettings = (next) => {
+    const prevOwner = aiSettings?.ownerUserId || user?.id || null;
+    const enriched =
+      next && typeof next === "object" && !next.ownerUserId && prevOwner
+        ? { ...next, ownerUserId: prevOwner }
+        : next;
+    const saved = saveAiSettings(enriched);
+    setAiSettings(saved);
+    void saveAiSettingsToDb(saved);
+  };
 
   useEffect(() => {
     setDisplayNameInput(user?.name || "");
@@ -376,6 +416,33 @@ function SettingsContent() {
                 <span>Manage access</span>
               </Link>
             </div>
+
+            {/* AI Provider API Keys Row */}
+            <div className="flex items-center justify-between gap-6 px-6 py-5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[13px] font-medium text-[#171717] dark:text-[#EDEDED]">
+                  <span>AI Providers &amp; API Keys</span>
+                  {isSignedIn && (
+                    <span className="inline-flex items-center rounded-full border border-[#16A34A]/25 bg-[#16A34A]/10 px-2 py-0.5 text-[10px] font-medium text-[#16A34A] dark:border-[#4CC38A]/25 dark:bg-[#4CC38A]/10 dark:text-[#4CC38A]">
+                      Database synced
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-[#737373] dark:text-[#85858B]">
+                  {totalActiveAiKeys > 0
+                    ? `${totalActiveAiKeys} active API ${totalActiveAiKeys === 1 ? "key" : "keys"} saved to your account.`
+                    : "Add your OpenAI, Anthropic, Google, or OpenRouter keys to use the AI assistant across devices."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiKeysModalOpen(true)}
+                className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] px-3.5 text-[13px] font-medium text-[#171717] dark:text-[#EDEDED] hover:border-[#0D99FF] ${TRANSITION_CLS}`}
+              >
+                <KeyRound size={14} strokeWidth={1.6} aria-hidden="true" />
+                <span>Manage keys</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -541,6 +608,14 @@ function SettingsContent() {
           </div>
         </section>
       </aside>
+
+      <AiSettingsModal
+        isOpen={aiKeysModalOpen}
+        onClose={() => setAiKeysModalOpen(false)}
+        settings={aiSettings}
+        onUpdateSettings={handleUpdateAiSettings}
+        isDbSynced={isSignedIn}
+      />
 
       {/* Permanent Account Deletion Modal */}
       {deleteModalOpen && (

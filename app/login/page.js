@@ -71,7 +71,7 @@ function AuthPageInner() {
   const [view, setView] = useState(initialView);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => searchParams.get("email") || "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -98,15 +98,31 @@ function AuthPageInner() {
     if (paramView === "signup" || paramView === "login" || paramView === "otp") {
       setView(paramView);
     }
+    const emailParam = searchParams.get("email");
+    if (emailParam) {
+      setEmail((prev) => prev || emailParam);
+    }
     const errParam = searchParams.get("error");
     if (errParam) setError(errParam);
   }, [searchParams]);
 
+  const postAuthTarget = (() => {
+    const nextParam = searchParams.get("next");
+    if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+      return nextParam;
+    }
+    const inviteParam = searchParams.get("invite");
+    if (inviteParam) {
+      return `/invite?token=${encodeURIComponent(inviteParam)}`;
+    }
+    return "/dashboard";
+  })();
+
   useEffect(() => {
     if (configured && status === "signed-in") {
-      router.replace("/dashboard");
+      router.replace(postAuthTarget);
     }
-  }, [configured, status, router]);
+  }, [configured, status, router, postAuthTarget]);
 
   const switchView = (nextView) => {
     setView(nextView);
@@ -188,7 +204,7 @@ function AuthPageInner() {
         throw new Error(data?.error || "Could not verify email and create account");
       }
       await refresh();
-      router.replace("/dashboard");
+      router.replace(postAuthTarget);
     } catch (err) {
       setError(err.message || "Could not verify email and create account");
     } finally {
@@ -216,7 +232,7 @@ function AuthPageInner() {
         throw new Error(data?.error || "Invalid email or password");
       }
       await refresh();
-      router.replace("/dashboard");
+      router.replace(postAuthTarget);
     } catch (err) {
       setError(err.message || "Sign in failed");
     } finally {
@@ -268,7 +284,7 @@ function AuthPageInner() {
         throw new Error(data?.error || "Verification failed");
       }
       await refresh();
-      router.replace("/dashboard");
+      router.replace(postAuthTarget);
     } catch (err) {
       setError(err.message || "Verification failed");
     } finally {

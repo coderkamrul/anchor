@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   d1Query,
@@ -5,6 +6,7 @@ import {
   isD1Configured,
 } from "@/lib/cloudflare-server";
 import { docToRow, rowToMeta } from "@/lib/rows";
+import { ensureShareTokens } from "@/lib/share-links";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,7 +55,51 @@ export async function GET() {
     );
 
     const files = rows.map((r) => rowToMeta(hydrateRow(r))).filter(Boolean);
-    return NextResponse.json({ files });
+
+    const sharedRows = user.email
+      ? await d1Query(
+          `SELECT f.id, f.title, f.share, f.archived, f.swatch, f.updated_at,
+                  json_extract(f.doc, '$.thumbnail') AS thumbnail,
+                  json_extract(f.doc, '$.thumbnailVersion') AS thumbnail_version,
+                  tm.role AS member_role,
+                  w.name AS workspace_name,
+                  u.name AS owner_name,
+                  u.email AS owner_email
+           FROM team_members tm
+           INNER JOIN files f ON f.owner_id = tm.owner_id
+           LEFT JOIN workspaces w ON w.owner_id = tm.owner_id
+           LEFT JOIN users u ON u.id = tm.owner_id
+           WHERE LOWER(tm.email) = LOWER(?)
+             AND tm.status = 'Active'
+             AND tm.owner_id != ?
+             AND COALESCE(f.archived, 0) = 0
+             AND json_extract(f.share, '$.access') = 'team'
+             AND NOT (
+               f.id LIKE 'scratch-%'
+               OR LOWER(TRIM(COALESCE(f.title, ''))) = 'scratchpad'
+             )
+           ORDER BY f.updated_at DESC`,
+          [user.email, user.id],
+        )
+      : [];
+
+    const ownIds = new Set(files.map((f) => f.id));
+    const teamFiles = sharedRows
+      .filter((r) => !ownIds.has(r.id))
+      .map((r) => {
+        const meta = rowToMeta(hydrateRow(r));
+        if (!meta) return null;
+        return {
+          ...meta,
+          isOwner: false,
+          sharedByWorkspace:
+            r.workspace_name || r.owner_name || r.owner_email || "Team workspace",
+          memberRole: r.member_role || "Viewer",
+        };
+      })
+      .filter(Boolean);
+
+    return NextResponse.json({ files: [...files, ...teamFiles] });
   } catch (err) {
     console.error("canvas-tool: D1 listFiles failed", err);
     return NextResponse.json(
@@ -90,10 +136,13 @@ export async function POST(request) {
       let seeded = 0;
       for (const item of body.docs) {
         if (!item?.doc?.id) continue;
+        // Generate a unique ID per user so primary keys never collide across accounts.
+        const uniqueSeedId = `${item.doc.id}-${crypto.randomBytes(3).toString("hex")}`;
+        const scopedDoc = { ...item.doc, id: uniqueSeedId };
         const row = docToRow(
-          item.doc,
+          scopedDoc,
           {
-            share: item.share,
+            share: ensureShareTokens(item.share || { access: "team", permission: "edit" }),
             archived: Boolean(item.archived),
             swatch: item.swatch,
             versions: [],
@@ -131,7 +180,7 @@ export async function POST(request) {
     const row = docToRow(
       doc,
       {
-        share: body?.share,
+        share: ensureShareTokens(body?.share || { access: "team", permission: "edit" }),
         archived: body?.archived,
         swatch: body?.swatch,
         versions: Array.isArray(body?.versions) ? body.versions : [],

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Link2, Trash2, UserPlus, Users } from "lucide-react";
+import { Check, CheckCircle2, Copy, Link2, Mail, RotateCw, Trash2, UserPlus, Users, X } from "lucide-react";
 import DashboardShell, {
   useDashboard,
 } from "@/components/dashboard/DashboardShell";
@@ -85,9 +85,16 @@ function TeamContent() {
   const { showToast, workspaceName, search } = useDashboard();
 
   const [members, setMembers] = useState([]);
+  const [pendingInvites, setPendingInvites] = useState([]);
+  const [joinedTeams, setJoinedTeams] = useState([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("Editor");
   const [formError, setFormError] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteNotice, setInviteNotice] = useState(null);
+  const [resendingId, setResendingId] = useState(null);
+  const [copiedMemberId, setCopiedMemberId] = useState(null);
+  const [respondingInviteId, setRespondingInviteId] = useState(null);
   const [origin, setOrigin] = useState("https://anchor.design");
   const [inviteToken, setInviteToken] = useState("ws-k83f2a");
   const [copiedLink, setCopiedLink] = useState(false);
@@ -103,6 +110,8 @@ function TeamContent() {
     if (configured) {
       if (status !== "signed-in") {
         setMembers([]);
+        setPendingInvites([]);
+        setJoinedTeams([]);
         return;
       }
       fetch("/api/cloud/team", { cache: "no-store" })
@@ -111,6 +120,8 @@ function TeamContent() {
           if (cancelled) return;
           if (res.ok && data) {
             if (Array.isArray(data.members)) setMembers(data.members);
+            if (Array.isArray(data.pendingInvites)) setPendingInvites(data.pendingInvites);
+            if (Array.isArray(data.joinedTeams)) setJoinedTeams(data.joinedTeams);
             if (data.inviteToken) setInviteToken(data.inviteToken);
           }
         })
@@ -121,6 +132,8 @@ function TeamContent() {
     }
 
     setMembers(loadTeamMembers());
+    setPendingInvites([]);
+    setJoinedTeams([]);
     setInviteToken(getOrCreateInviteToken());
     return () => {
       cancelled = true;
@@ -134,12 +147,13 @@ function TeamContent() {
     return deriveNameFromEmail(user?.email);
   }, [user]);
 
-  const inviteUrl = `${origin}/login?invite=${encodeURIComponent(inviteToken)}`;
+  const inviteUrl = `${origin}/invite?token=${encodeURIComponent(inviteToken)}`;
 
   const handleInvite = async (e) => {
     e.preventDefault();
     const trimmed = inviteEmail.trim().toLowerCase();
     setFormError("");
+    setInviteNotice(null);
 
     if (!isValidEmail(trimmed)) {
       setFormError("Enter a valid email address");
@@ -159,6 +173,7 @@ function TeamContent() {
         setFormError("Sign in to invite team members to Cloudflare");
         return;
       }
+      setInviting(true);
       try {
         const res = await fetch("/api/cloud/team", {
           method: "POST",
@@ -172,9 +187,25 @@ function TeamContent() {
         }
         setMembers((prev) => [data.member, ...prev]);
         setInviteEmail("");
-        showToast(`Invited ${trimmed} as ${inviteRole}`);
+        if (data.emailSent) {
+          setInviteNotice({
+            type: "success",
+            message: `Invitation email sent to ${trimmed} as ${inviteRole}.`,
+            url: data.inviteUrl || "",
+          });
+          showToast(`Invite email sent to ${trimmed}`);
+        } else {
+          setInviteNotice({
+            type: "warning",
+            message: `Added ${trimmed} (${inviteRole}), but automatic email could not be delivered${data.emailError ? `: ${data.emailError}` : "."} Share this direct invite link with them:`,
+            url: data.inviteUrl || inviteUrl,
+          });
+          showToast(`Added ${trimmed} — share direct invite link`);
+        }
       } catch (err) {
         setFormError(err.message || "Could not send invite");
+      } finally {
+        setInviting(false);
       }
       return;
     }
@@ -273,9 +304,103 @@ function TeamContent() {
     }
   };
 
+  const handleCopyMemberInviteLink = async (member) => {
+    const directUrl = `${origin}/invite?member=${encodeURIComponent(member.id)}&token=${encodeURIComponent(inviteToken)}`;
+    try {
+      await navigator.clipboard.writeText(directUrl);
+      setCopiedMemberId(member.id);
+      showToast(`Direct invite link copied for ${member.email}`);
+      setTimeout(() => setCopiedMemberId(null), 2000);
+    } catch {
+      showToast("Could not copy invite link");
+    }
+  };
+
+  const handleResendInvite = async (member) => {
+    if (!configured) return;
+    setResendingId(member.id);
+    setInviteNotice(null);
+    try {
+      const res = await fetch("/api/cloud/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: member.id, action: "resend" }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast(data?.error || "Could not resend invitation");
+        return;
+      }
+      if (data?.emailSent) {
+        setInviteNotice({
+          type: "success",
+          message: `Re-sent invitation email to ${member.email}.`,
+          url: data.inviteUrl || "",
+        });
+        showToast(`Invitation email re-sent to ${member.email}`);
+      } else {
+        setInviteNotice({
+          type: "warning",
+          message: `Could not deliver email to ${member.email}${data?.emailError ? `: ${data.emailError}` : "."} Copy their direct invite link below:`,
+          url:
+            data?.inviteUrl ||
+            `${origin}/invite?member=${encodeURIComponent(member.id)}&token=${encodeURIComponent(inviteToken)}`,
+        });
+        showToast("Email unavailable — direct invite link ready");
+      }
+    } catch (err) {
+      showToast(err.message || "Could not resend invitation");
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const handleRespondToInvite = async (invite, action) => {
+    setRespondingInviteId(invite.id);
+    try {
+      const res = await fetch("/api/cloud/team/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          memberId: invite.id,
+          token: invite.inviteToken,
+          action,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast(data?.error || `Could not ${action} invitation`);
+        return;
+      }
+      setPendingInvites((prev) => prev.filter((item) => item.id !== invite.id));
+      if (action === "accept") {
+        setJoinedTeams((prev) => [
+          {
+            id: invite.id,
+            ownerId: invite.ownerId,
+            workspaceName: invite.workspaceName,
+            ownerName: invite.inviterName,
+            ownerEmail: invite.inviterEmail,
+            role: invite.role,
+            status: "Active",
+            joinedAt: Date.now(),
+          },
+          ...prev,
+        ]);
+        showToast(`Joined ${invite.workspaceName}`);
+      } else {
+        showToast(`Declined invitation to ${invite.workspaceName}`);
+      }
+    } catch (err) {
+      showToast(err.message || `Could not ${action} invitation`);
+    } finally {
+      setRespondingInviteId(null);
+    }
+  };
+
   const totalSeats = 1 + members.length;
-  const activeCount = 1;
-  const pendingCount = members.length;
+  const activeCount = 1 + members.filter((m) => m.status === "Active").length;
+  const pendingCount = members.filter((m) => m.status !== "Active").length;
 
   const ownerRow = useMemo(
     () => ({
@@ -316,6 +441,68 @@ function TeamContent() {
 
   return (
     <div className="max-w-5xl space-y-6">
+      {pendingInvites.length > 0 && (
+        <section className="rounded-xl border border-[#0D99FF]/30 bg-[#0D99FF]/[0.06] dark:bg-[#0D99FF]/10 p-5">
+          <div className="flex items-center gap-2">
+            <Mail
+              size={16}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="text-[#0D99FF]"
+            />
+            <h2 className="text-[15px] font-medium text-[#171717] dark:text-[#EDEDED]">
+              Pending workspace invitations ({pendingInvites.length})
+            </h2>
+          </div>
+          <p className="mt-1 text-[13px] text-[#525252] dark:text-[#A1A1A6]">
+            Accept an invitation to access files shared with that team.
+          </p>
+
+          <div className="mt-3 space-y-2.5">
+            {pendingInvites.map((invite) => (
+              <div
+                key={invite.id}
+                className="flex flex-col gap-3 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-[#171717] dark:text-[#EDEDED]">
+                    {invite.workspaceName}
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#525252] dark:text-[#A1A1A6]">
+                    Invited by {invite.inviterName} as{" "}
+                    <span className="font-medium text-[#171717] dark:text-[#EDEDED]">
+                      {invite.role}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={respondingInviteId === invite.id}
+                    onClick={() => handleRespondToInvite(invite, "decline")}
+                    className={`inline-flex h-8 items-center gap-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] px-3 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] disabled:opacity-50 ${TRANSITION_CLS}`}
+                  >
+                    <X size={14} strokeWidth={1.5} aria-hidden="true" />
+                    <span>Decline</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={respondingInviteId === invite.id}
+                    onClick={() => handleRespondToInvite(invite, "accept")}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md bg-[#171717] dark:bg-[#EDEDED] px-3 text-xs font-medium text-white dark:text-[#141415] hover:opacity-90 disabled:opacity-50 ${TRANSITION_CLS}`}
+                  >
+                    <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <span>
+                      {respondingInviteId === invite.id ? "Joining…" : "Accept invite"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Seat summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] p-4">
@@ -407,9 +594,10 @@ function TeamContent() {
 
             <button
               type="submit"
-              className={`h-9 shrink-0 rounded-lg bg-[#171717] dark:bg-[#EDEDED] px-4 text-[13px] font-medium text-white dark:text-[#141415] hover:opacity-90 ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF] focus-visible:outline-offset-2`}
+              disabled={inviting}
+              className={`h-9 shrink-0 rounded-lg bg-[#171717] dark:bg-[#EDEDED] px-4 text-[13px] font-medium text-white dark:text-[#141415] hover:opacity-90 disabled:opacity-50 ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF] focus-visible:outline-offset-2`}
             >
-              Send invite
+              {inviting ? "Sending…" : "Send invite"}
             </button>
           </form>
 
@@ -420,6 +608,45 @@ function TeamContent() {
             >
               {formError}
             </p>
+          )}
+
+          {inviteNotice && (
+            <div
+              className={`mt-3 rounded-lg border px-3 py-2.5 text-xs ${
+                inviteNotice.type === "success"
+                  ? "border-[#16A34A]/25 bg-[#16A34A]/10 text-[#15803D] dark:border-[#4CC38A]/25 dark:bg-[#4CC38A]/10 dark:text-[#4CC38A]"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+              }`}
+            >
+              <p>{inviteNotice.message}</p>
+              {inviteNotice.url && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteNotice.url}
+                    aria-label="Direct member invite link"
+                    onClick={(e) => e.currentTarget.select()}
+                    className="h-8 flex-1 min-w-0 rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#141415] px-2.5 text-[11px] font-mono text-[#171717] dark:text-[#EDEDED] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(inviteNotice.url);
+                        showToast("Direct invite link copied");
+                      } catch {
+                        showToast("Could not copy invite link");
+                      }
+                    }}
+                    className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] px-2.5 text-[11px] font-medium text-[#171717] dark:text-[#EDEDED] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] ${TRANSITION_CLS}`}
+                  >
+                    <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
+                    <span>Copy link</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </section>
 
@@ -584,15 +811,49 @@ function TeamContent() {
                           Workspace owner
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleRemove(row.id)}
-                          aria-label={`Remove ${row.email}`}
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] hover:bg-[#DC2626]/10 hover:text-[#DC2626] dark:hover:text-[#E5484D] ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF]`}
-                        >
-                          <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                          <span>Remove</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {configured && row.status !== "Active" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyMemberInviteLink(row)}
+                                aria-label={`Copy invite link for ${row.email}`}
+                                className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] hover:text-[#171717] dark:hover:text-[#EDEDED] ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF]`}
+                              >
+                                {copiedMemberId === row.id ? (
+                                  <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+                                ) : (
+                                  <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                                <span>{copiedMemberId === row.id ? "Copied" : "Link"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={resendingId === row.id}
+                                onClick={() => handleResendInvite(row)}
+                                aria-label={`Resend invite email to ${row.email}`}
+                                className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] hover:text-[#171717] dark:hover:text-[#EDEDED] disabled:opacity-50 ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF]`}
+                              >
+                                <RotateCw
+                                  size={14}
+                                  strokeWidth={1.5}
+                                  aria-hidden="true"
+                                  className={resendingId === row.id ? "animate-spin" : ""}
+                                />
+                                <span>{resendingId === row.id ? "Sending" : "Resend"}</span>
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemove(row.id)}
+                            aria-label={`Remove ${row.email}`}
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[#525252] dark:text-[#A1A1A6] hover:bg-[#DC2626]/10 hover:text-[#DC2626] dark:hover:text-[#E5484D] ${TRANSITION_CLS} focus-visible:outline-2 focus-visible:outline-[#0D99FF]`}
+                          >
+                            <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -602,6 +863,39 @@ function TeamContent() {
           </table>
         </div>
       </section>
+
+      {joinedTeams.length > 0 && (
+        <section className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E4E4E7] dark:border-[#27272A]">
+            <h2 className="text-[15px] font-medium text-[#171717] dark:text-[#EDEDED]">
+              Workspaces you belong to
+            </h2>
+            <p className="mt-0.5 text-xs text-[#525252] dark:text-[#A1A1A6]">
+              Team files shared by these workspaces appear automatically on your dashboard.
+            </p>
+          </div>
+          <div className="divide-y divide-[#E4E4E7] dark:divide-[#27272A]">
+            {joinedTeams.map((team) => (
+              <div
+                key={team.id}
+                className="flex items-center justify-between px-5 py-3 text-[13px]"
+              >
+                <div>
+                  <div className="font-medium text-[#171717] dark:text-[#EDEDED]">
+                    {team.workspaceName}
+                  </div>
+                  <div className="text-xs text-[#525252] dark:text-[#A1A1A6]">
+                    Owner: {team.ownerName}
+                  </div>
+                </div>
+                <span className="inline-flex items-center rounded-md border border-[#16A34A]/25 bg-[#16A34A]/10 px-2 py-0.5 text-xs font-medium text-[#16A34A] dark:border-[#4CC38A]/25 dark:bg-[#4CC38A]/10 dark:text-[#4CC38A]">
+                  {team.role}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

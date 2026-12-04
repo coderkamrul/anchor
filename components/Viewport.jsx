@@ -452,7 +452,7 @@ export default function Viewport() {
 
   const executePaste = async (clipboardText = null, clipItems = null, clipboardHtml = null) => {
     const st = store.getState();
-    if (st.previewVersionId) return;
+    if (st.previewVersionId || st.fileAccess === "view") return;
 
     setPasting(true);
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -848,7 +848,7 @@ export default function Viewport() {
    */
   const pasteHtmlAsImage = async (html) => {
     const st = store.getState();
-    if (st.previewVersionId) return;
+    if (st.previewVersionId || st.fileAccess === "view") return;
 
     setPasting(true);
     try {
@@ -1445,7 +1445,7 @@ export default function Viewport() {
   const placeImageFile = async (file, cascade = 0, explicitTargetPos = null) => {
     const st = store.getState();
     // M7: read-only while previewing a version.
-    if (st.previewVersionId) return;
+    if (st.previewVersionId || st.fileAccess === "view") return;
     try {
       // Check if file is SVG: import directly as vector SVG node with Path children
       if (file.type === "image/svg+xml" || file.name?.toLowerCase().endsWith(".svg")) {
@@ -1604,7 +1604,7 @@ export default function Viewport() {
     setIsDragOverCanvas(false);
 
     const st = store.getState();
-    if (st.previewVersionId) return;
+    if (st.previewVersionId || st.fileAccess === "view") return;
 
     let dropCanvasPos = null;
     const rect = containerRef.current?.getBoundingClientRect();
@@ -1736,7 +1736,7 @@ export default function Viewport() {
     const handler = (e) => {
       const st = store.getState();
       // M7: read-only while previewing a version.
-      if (st.previewVersionId) return;
+      if (st.previewVersionId || st.fileAccess === "view") return;
       const detail = e?.detail || {};
       const width = Number.isFinite(detail.width) ? detail.width : 480;
       const height = Number.isFinite(detail.height) ? detail.height : 360;
@@ -2205,7 +2205,7 @@ export default function Viewport() {
     // the only gesture; every editing press is ignored. The shell also
     // makes the sidebars/inspector inert, and store.setFileTitle is
     // guarded, so the live doc cannot change under the snapshot.
-    if (st.previewVersionId) return;
+    if (st.previewVersionId || st.fileAccess === "view") return;
     if (e.button !== 0) return;
 
     // M4: anchor-edit handles win over every tool — an anchor dot or a
@@ -3921,7 +3921,7 @@ export default function Viewport() {
 
   const onDoubleClick = (e) => {
     // M7: no text editing / anchor mode while previewing a version.
-    if (store.getState().previewVersionId) return;
+    if (store.getState().previewVersionId || store.getState().fileAccess === "view") return;
     // Depth-gap batch: double-clicking a line guide DELETES it (one
     // commit, through the Guides panel's patch path). Guides sit
     // above nodes, so this check comes before the node handling; the
@@ -4107,9 +4107,9 @@ export default function Viewport() {
     // hide-UI toggles stay available. Everything else (undo, nudge,
     // delete, duplicate, tools…) is blocked so the live doc cannot
     // change under the snapshot.
-    if (st.previewVersionId) {
+    if (st.previewVersionId || st.fileAccess === "view") {
       const modP = e.ctrlKey || e.metaKey;
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && st.previewVersionId) {
         st.setPreviewVersion(null);
       } else if (modP && (e.key === "=" || e.key === "+")) {
         e.preventDefault();

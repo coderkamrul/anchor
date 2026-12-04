@@ -66,6 +66,17 @@ export function formatEditedTime(iso) {
   return `Edited ${new Date(iso).toLocaleDateString()}`;
 }
 
+function isPermanentScratchpad(file) {
+  if (!file) return false;
+  const title = (file.title || "").trim().toLowerCase();
+  return Boolean(
+    file.isScratchpad ||
+      String(file.id || "").startsWith("file-scratchpad") ||
+      title === "scratchpad" ||
+      title.includes("scratchpad"),
+  );
+}
+
 function fitCss(fit) {
   if (fit === "fill") return "100% 100%";
   if (fit === "contain") return "contain";
@@ -153,7 +164,15 @@ const ALIGN_MAP = {
   stretch: "stretch",
 };
 
-function MiniNode({ id, nodes, tokens, assets, isRootPreview = false }) {
+function MiniNode({
+  id,
+  nodes,
+  tokens,
+  assets,
+  isRootPreview = false,
+  parentIsFlow = false,
+  parentDirection = "column",
+}) {
   const node = nodes[id];
   if (!node || node.hidden || node.visible === false || node.style?.opacity === 0) {
     return null;
@@ -169,20 +188,27 @@ function MiniNode({ id, nodes, tokens, assets, isRootPreview = false }) {
 
   const posStyle = isRootPreview
     ? { position: "relative", width: "100%", height: "100%" }
-    : isAbs || (!isFlex && !isGrid)
-      ? {
-          position: isAbs ? "absolute" : node.parentId ? "absolute" : "relative",
-          left: `${node.position?.x ?? node.x ?? 0}px`,
-          top: `${node.position?.y ?? node.y ?? 0}px`,
-        }
-      : { position: "relative" };
+    : parentIsFlow && !isAbs
+      ? { position: "relative" }
+      : isAbs || (!isFlex && !isGrid)
+        ? {
+            position: isAbs ? "absolute" : node.parentId ? "absolute" : "relative",
+            left: `${node.position?.x ?? node.x ?? 0}px`,
+            top: `${node.position?.y ?? node.y ?? 0}px`,
+          }
+        : { position: "relative" };
 
   const sizeStyle = {};
   if (!isRootPreview) {
     if (node.size?.w?.kind === "fixed" && node.size.w.px != null) {
       sizeStyle.width = `${node.size.w.px}px`;
     } else if (node.size?.w?.kind === "fill") {
-      sizeStyle.width = "100%";
+      if (parentIsFlow && parentDirection === "row") {
+        sizeStyle.flex = "1 1 0%";
+        sizeStyle.minWidth = 0;
+      } else {
+        sizeStyle.width = "100%";
+      }
     } else if (node.w) {
       sizeStyle.width = `${node.w}px`;
     }
@@ -437,7 +463,15 @@ function MiniNode({ id, nodes, tokens, assets, isRootPreview = false }) {
       }}
     >
       {node.childIds?.map((cid) => (
-        <MiniNode key={cid} id={cid} nodes={nodes} tokens={tokens} assets={assets} />
+        <MiniNode
+          key={cid}
+          id={cid}
+          nodes={nodes}
+          tokens={tokens}
+          assets={assets}
+          parentIsFlow={isFlex || isGrid}
+          parentDirection={isFlex ? node.layout?.direction || "column" : "row"}
+        />
       ))}
     </div>
   );
@@ -544,7 +578,6 @@ function DocumentThumbnailPreview({ page, nodes, tokens, assets }) {
 
 export function RealCanvasThumbnail({ file, doc }) {
   const title = (file?.title || "").toLowerCase();
-  const isScratch = file?.isScratchpad || title.includes("scratchpad");
   const hasDocNodes = Boolean(
     doc && doc.pages && doc.pages[0] && (doc.pages[0].rootNodeIds?.length || 0) > 0,
   );
@@ -572,23 +605,6 @@ export function RealCanvasThumbnail({ file, doc }) {
         tokens={doc.tokens || []}
         assets={doc.assets || {}}
       />
-    );
-  }
-
-  if (isScratch) {
-    return (
-      <div className="relative h-full w-full flex items-center justify-center p-3 bg-[#EBEBED] dark:bg-[#2C2C30] pointer-events-none">
-        <div className="w-[82%] h-[78%] rounded-md bg-white dark:bg-[#19191B] border border-black/10 dark:border-white/10 p-3 flex flex-col justify-between shadow-sm">
-          <div className="space-y-1.5">
-            <div className="h-1.5 w-1/2 rounded-full bg-[#E4E4E7] dark:bg-[#2E2E32]" />
-            <div className="h-1.5 w-3/4 rounded-full bg-[#F4F4F5] dark:bg-[#232325]" />
-          </div>
-          <div className="flex items-center gap-1.5 text-[#737373] dark:text-[#85858B]">
-            <Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span className="text-[11px] font-medium">Quick draft</span>
-          </div>
-        </div>
-      </div>
     );
   }
 
@@ -714,6 +730,7 @@ export function FileMenu({
     fn();
   };
 
+  const isScratch = isPermanentScratchpad(file);
   const currentAccess = file.share?.access === "team" ? "team" : "anyone";
   const nextAccess = currentAccess === "team" ? "anyone" : "team";
 
@@ -837,42 +854,46 @@ export function FileMenu({
               />
               <span>Export JSON</span>
             </button>
-            <div className="my-1 border-t border-[#E4E4E7] dark:border-[#27272A]" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={act(async () => {
-                await updateFileMeta(file.id, { archived: !file.archived });
-                await onChanged?.();
-                onToast?.(
-                  file.archived
-                    ? `Restored ${file.title}`
-                    : `Archived ${file.title}`
-                );
-              })}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] ${TRANSITION_CLS} text-left ${
-                file.archived
-                  ? "text-[#0070C9] dark:text-[#38A8FF]"
-                  : "text-[#525252] dark:text-[#A1A1A6]"
-              }`}
-            >
-              {file.archived ? (
-                <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />
-              ) : (
-                <Archive size={16} strokeWidth={1.5} aria-hidden="true" />
-              )}
-              <span>{file.archived ? "Restore" : "Archive"}</span>
-            </button>
-            {onDelete && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={act(() => onDelete(file))}
-                className={`flex w-full items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] text-[#DC2626] dark:text-[#E5484D] hover:bg-[#DC2626]/10 ${TRANSITION_CLS} text-left`}
-              >
-                <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>Delete</span>
-              </button>
+            {!isScratch && (
+              <>
+                <div className="my-1 border-t border-[#E4E4E7] dark:border-[#27272A]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={act(async () => {
+                    await updateFileMeta(file.id, { archived: !file.archived });
+                    await onChanged?.();
+                    onToast?.(
+                      file.archived
+                        ? `Restored ${file.title}`
+                        : `Archived ${file.title}`
+                    );
+                  })}
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] ${TRANSITION_CLS} text-left ${
+                    file.archived
+                      ? "text-[#0070C9] dark:text-[#38A8FF]"
+                      : "text-[#525252] dark:text-[#A1A1A6]"
+                  }`}
+                >
+                  {file.archived ? (
+                    <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <Archive size={16} strokeWidth={1.5} aria-hidden="true" />
+                  )}
+                  <span>{file.archived ? "Restore" : "Archive"}</span>
+                </button>
+                {onDelete && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={act(() => onDelete(file))}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] text-[#DC2626] dark:text-[#E5484D] hover:bg-[#DC2626]/10 ${TRANSITION_CLS} text-left`}
+                  >
+                    <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                )}
+              </>
             )}
           </div>,
           document.body
@@ -894,8 +915,7 @@ export function FileCard({
   onToast,
   showRestoreButton = false,
 }) {
-  const isScratch =
-    file.isScratchpad || (file.title || "").toLowerCase().includes("scratchpad");
+  const isScratch = isPermanentScratchpad(file);
 
   return (
     <div
@@ -1023,6 +1043,11 @@ export default function FilesBrowser({
 
   const confirmDelete = async () => {
     if (!pendingDelete || deleting) return;
+    if (isPermanentScratchpad(pendingDelete)) {
+      notifyToast("Scratchpad is permanent and cannot be deleted");
+      setPendingDelete(null);
+      return;
+    }
     setDeleting(true);
     try {
       const ok = await deleteFile(pendingDelete.id);
@@ -1449,9 +1474,7 @@ export default function FilesBrowser({
             <tbody className="divide-y divide-[#E4E4E7] dark:divide-[#27272A]">
               {processedFiles.map((file) => {
                 const isRenaming = renamingId === file.id;
-                const isScratch =
-                  file.isScratchpad ||
-                  (file.title || "").toLowerCase().includes("scratchpad");
+                const isScratch = isPermanentScratchpad(file);
                 const access = file.share?.access === "team" ? "team" : "anyone";
 
                 return (
