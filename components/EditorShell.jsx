@@ -30,7 +30,6 @@
  * opening the demo Upgrade dialog (components/UpgradeDialog.jsx);
  * plan state lives in the store (lib/plans.js — local demo state).
  */
-import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, useCallback, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -62,6 +61,10 @@ import {
 import { captureCanvasThumbnail } from "@/lib/thumbnail";
 import { shouldAutoVersion, versionTitle } from "@/lib/versions";
 import { planOf } from "@/lib/plans";
+import {
+  cleanupDiscardedUploads,
+  flushSavedMediaToCloud,
+} from "@/lib/doc-assets";
 import { useEditorStore, createNode } from "@/lib/store";
 import { preloadDocGoogleFonts } from "@/lib/google-fonts";
 import { signOut, useSession } from "@/lib/auth";
@@ -504,6 +507,7 @@ function AccountArea() {
 }
 
 function TopBar({ fileId, meta, setMeta }) {
+  const router = useRouter();
   const canUndo = useEditorStore((s) => s.history.past.length > 0);
   const canRedo = useEditorStore((s) => s.history.future.length > 0);
   const undo = useEditorStore((s) => s.undo);
@@ -524,9 +528,14 @@ function TopBar({ fileId, meta, setMeta }) {
       className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] bg-[var(--surface-panel)] px-3"
       style={{ height: "var(--layout-topbar-h)" }}
     >
-      <Link href="/dashboard" title="Back to files" className={iconBtn}>
+      <button
+        type="button"
+        onClick={() => requestEditorNavigate(router, "/dashboard")}
+        title="Back to files"
+        className={iconBtn}
+      >
         <ArrowLeft size={15} />
-      </Link>
+      </button>
       <button
         className={iconBtn}
         title="Undo (Ctrl+Z)"
@@ -762,11 +771,7 @@ function AppMainMenuDropdown({ anchorRef, onClose, onOpenHotkeys }) {
         type="button"
         onClick={() => {
           onClose?.();
-          try {
-            router.push("/dashboard");
-          } catch {
-            window.location.href = "/dashboard";
-          }
+          requestEditorNavigate(router, "/dashboard");
         }}
         className="w-full h-7 px-2 flex items-center gap-2 rounded-lg text-left hover:bg-[var(--surface-hover)] cursor-pointer transition-colors group"
       >
@@ -965,7 +970,7 @@ function AppMainMenuDropdown({ anchorRef, onClose, onOpenHotkeys }) {
               useEditorStore.getState().showToast({
                 message: `Duplicated as "${copyMeta.title}"`,
               });
-              router.push(`/file/${copyMeta.id}`);
+              requestEditorNavigate(router, `/file/${copyMeta.id}`);
             } else {
               useEditorStore.getState().showToast({
                 message: "File duplicated",
@@ -2789,6 +2794,20 @@ const MAX_RIGHT_SIDEBAR_WIDTH = 520;
 
 // Module-level timer reference for 10s debounced autosave
 let autosaveTimer = null;
+let bypassUnloadPrompt = false;
+
+const requestEditorNavigate = (router, href = "/dashboard") => {
+  const st = useEditorStore.getState();
+  if (st.saveStatus === "unsaved" || st.saveStatus === "saving") {
+    window.dispatchEvent(new CustomEvent("editor:request-leave", { detail: { href } }));
+    return;
+  }
+  try {
+    router.push(href);
+  } catch {
+    window.location.href = href;
+  }
+};
 
 const triggerImmediateSave = async (fileId) => {
   if (autosaveTimer) {
@@ -2796,7 +2815,7 @@ const triggerImmediateSave = async (fileId) => {
     autosaveTimer = null;
   }
   const s = useEditorStore.getState();
-  if (s.saveStatus === "saving") return;
+  if (s.saveStatus === "saving") return false;
   useEditorStore.setState({ saveStatus: "saving" });
   try {
     let thumbnail = s.doc?.thumbnail || null;
@@ -2815,10 +2834,16 @@ const triggerImmediateSave = async (fileId) => {
       saveVersions(fileId, s.versions),
       thumbnail ? updateFileMeta(fileId, { thumbnail }) : Promise.resolve(),
     ]);
+    // Only commit Cloudflare R2 media deletions once the document save succeeds
+    // so reloading or discarding unsaved changes never breaks the saved document.
+    flushSavedMediaToCloud(s.doc);
     useEditorStore.setState({ saveStatus: "saved", lastSavedAt: Date.now() });
+    return true;
   } catch (err) {
     console.error("canvas-tool: save failed", err);
-    useEditorStore.setState({ saveStatus: "saved" });
+    useEditorStore.setState({ saveStatus: "unsaved" });
+    useEditorStore.getState().showToast?.({ message: "Save failed — please try again" });
+    return false;
   }
 };
 
@@ -3069,6 +3094,18 @@ export default function EditorShell({ fileId }) {
 
   const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const [isAddSvgOpen, setIsAddSvgOpen] = useState(false);
+  const [pendingLeaveHref, setPendingLeaveHref] = useState(null);
+  const [leavingWithSave, setLeavingWithSave] = useState(false);
+
+  useEffect(() => {
+    bypassUnloadPrompt = false;
+    const onRequestLeave = (e) => {
+      const href = e?.detail?.href || "/dashboard";
+      setPendingLeaveHref(href);
+    };
+    window.addEventListener("editor:request-leave", onRequestLeave);
+    return () => window.removeEventListener("editor:request-leave", onRequestLeave);
+  }, [fileId]);
 
   useEffect(() => {
     const handler = () => setIsAddSvgOpen(true);
@@ -3161,11 +3198,7 @@ export default function EditorShell({ fileId }) {
       }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "D" || e.key === "d")) {
         e.preventDefault();
-        try {
-          router.push("/dashboard");
-        } catch {
-          window.location.href = "/dashboard";
-        }
+        requestEditorNavigate(router, "/dashboard");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === "g" || e.key === "G")) {
@@ -3350,9 +3383,11 @@ export default function EditorShell({ fileId }) {
   // 10s debounced autosave — if any change happens on canvas/page, wait 10s then auto save
   // If the user clicks Save before 10s, triggerImmediateSave fires immediately and cancels this timer
   useEffect(() => {
+    if (!loaded) return;
     const unsub = useEditorStore.subscribe((state, prev) => {
       if (state.doc === prev.doc) return;
       if (state.fileId !== fileId) return;
+      if (prev.fileId !== fileId) return;
 
       // Mark as unsaved while waiting the 10 seconds
       useEditorStore.setState({ saveStatus: "unsaved" });
@@ -3364,11 +3399,13 @@ export default function EditorShell({ fileId }) {
       }, 10000); // Wait 10 seconds
     });
 
-    const onBeforeUnload = () => {
-      if (autosaveTimer) {
-        clearTimeout(autosaveTimer);
-        autosaveTimer = null;
-        saveFile(fileId, useEditorStore.getState().doc);
+    const onBeforeUnload = (e) => {
+      if (bypassUnloadPrompt) return;
+      const st = useEditorStore.getState();
+      if (st.saveStatus === "unsaved" || st.saveStatus === "saving" || autosaveTimer) {
+        e.preventDefault();
+        // Required for Chromium/Edge/Firefox confirmation dialog on close or reload
+        e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
@@ -3381,7 +3418,7 @@ export default function EditorShell({ fileId }) {
       }
       unsub();
     };
-  }, [fileId]);
+  }, [fileId, loaded]);
 
   // M7: version history persists through its OWN debounced path —
   // versions are file-level state beside the doc, so the doc autosave
@@ -3533,6 +3570,93 @@ export default function EditorShell({ fileId }) {
         isOpen={isAddSvgOpen}
         onClose={() => setIsAddSvgOpen(false)}
       />
+      {pendingLeaveHref && (
+        <div
+          className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!leavingWithSave) setPendingLeaveHref(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-leave-title"
+            className="w-full max-w-[380px] rounded-2xl border border-[var(--line)] bg-[var(--surface-panel)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !leavingWithSave) {
+                setPendingLeaveHref(null);
+              }
+            }}
+          >
+            <h2
+              id="unsaved-leave-title"
+              className="text-sm font-semibold text-[var(--text-1)]"
+            >
+              Unsaved changes
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-2)]">
+              You have unsaved draft changes on this canvas. Save them to
+              Cloudflare before leaving, or discard your draft?
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={leavingWithSave}
+                onClick={() => setPendingLeaveHref(null)}
+                className="h-8 rounded-lg border border-[var(--line)] px-3 text-xs font-medium text-[var(--text-1)] hover:bg-[var(--surface-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={leavingWithSave}
+                onClick={() => {
+                  const dest = pendingLeaveHref;
+                  if (autosaveTimer) {
+                    clearTimeout(autosaveTimer);
+                    autosaveTimer = null;
+                  }
+                  cleanupDiscardedUploads();
+                  useEditorStore.setState({ saveStatus: "saved" });
+                  bypassUnloadPrompt = true;
+                  setPendingLeaveHref(null);
+                  try {
+                    router.push(dest);
+                  } catch {
+                    window.location.href = dest;
+                  }
+                }}
+                className="h-8 rounded-lg border border-red-500/30 px-3 text-xs font-medium text-red-500 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                disabled={leavingWithSave}
+                onClick={async () => {
+                  const dest = pendingLeaveHref;
+                  setLeavingWithSave(true);
+                  const ok = await triggerImmediateSave(fileId);
+                  setLeavingWithSave(false);
+                  if (ok) {
+                    bypassUnloadPrompt = true;
+                    setPendingLeaveHref(null);
+                    try {
+                      router.push(dest);
+                    } catch {
+                      window.location.href = dest;
+                    }
+                  }
+                }}
+                className="h-8 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                {leavingWithSave ? "Saving…" : "Save & leave"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {!loaded && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[var(--surface-panel)]">
           <span className="text-[var(--text-2)]">Loading…</span>

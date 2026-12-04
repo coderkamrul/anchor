@@ -3,12 +3,17 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import {
   clearMediaBackups,
+  cleanupDiscardedUploads,
   collectUsedMedia,
   collectMediaUrlsFromDoc,
   diffRemovedMedia,
   diffRestoredMedia,
+  flushSavedMediaToCloud,
   getMediaBackup,
+  getSavedUrlsSnapshot,
   seedMediaBackup,
+  setSavedDocSnapshot,
+  trackUploadedMediaUrl,
 } from "../lib/doc-assets.js";
 
 let passed = 0;
@@ -101,6 +106,32 @@ await test("diffRestoredMedia and backup cache restore URLs on undo/redo transit
   assert.deepEqual(redone.removedUrls, [url]);
   clearMediaBackups();
   assert.equal(getMediaBackup(url), null);
+});
+
+await test("flushSavedMediaToCloud only marks deleted URLs at Save/Autosave and cleanupDiscardedUploads cleans temp uploads", async () => {
+  clearMediaBackups();
+  const savedUrl = "https://cdn.example.com/anchor/u1/f1/saved.png";
+  const newUrl = "https://cdn.example.com/anchor/u1/f1/new-unsaved.png";
+  const initialDoc = {
+    assets: { "a-1": savedUrl },
+    nodes: { n1: { id: "n1", type: "image", src: savedUrl, image: { assetId: "a-1", url: savedUrl } } },
+  };
+  setSavedDocSnapshot(initialDoc);
+  assert.deepEqual([...getSavedUrlsSnapshot()], [savedUrl]);
+
+  // Upload newUrl during draft, then discard without saving
+  trackUploadedMediaUrl(newUrl);
+  const discarded = cleanupDiscardedUploads();
+  assert.deepEqual(discarded, [newUrl]);
+  // Saved URL stays untouched on Discard
+  assert.deepEqual([...getSavedUrlsSnapshot()], [savedUrl]);
+
+  // Now simulate deleting savedUrl and saving via Autosave / Save button
+  const afterDeleteDoc = { assets: {}, nodes: {} };
+  const flushed = flushSavedMediaToCloud(afterDeleteDoc);
+  assert.deepEqual(flushed, [savedUrl]);
+  assert.deepEqual([...getSavedUrlsSnapshot()], []);
+  clearMediaBackups();
 });
 
 await test("live Cloudflare R2 project folder upload, list, and delete round-trip", async () => {
