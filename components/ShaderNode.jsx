@@ -66,10 +66,11 @@ function createProgram(gl) {
   return program;
 }
 
-export default function ShaderNode({ node }) {
+export default function ShaderNode({ node, zoomOverride }) {
   const canvasRef = useRef(null);
   const glStateRef = useRef(null); // { gl, program, u: {locations} }
-  const zoom = useEditorStore((s) => s.viewport.zoom);
+  const storeZoom = useEditorStore((s) => s.viewport.zoom);
+  const zoom = typeof zoomOverride === "number" ? zoomOverride : storeZoom;
   const [renderZoom, setRenderZoom] = useState(zoom);
   const [sizeTick, setSizeTick] = useState(0);
   const [glFailed, setGlFailed] = useState(false);

@@ -1733,19 +1733,23 @@ export default function Viewport() {
   // as Place image): drop a 480×360 shader node, default preset, at the
   // viewport centre. addNode commits ONE history entry and selects it.
   useEffect(() => {
-    const handler = () => {
+    const handler = (e) => {
       const st = store.getState();
       // M7: read-only while previewing a version.
       if (st.previewVersionId) return;
+      const detail = e?.detail || {};
+      const width = Number.isFinite(detail.width) ? detail.width : 480;
+      const height = Number.isFinite(detail.height) ? detail.height : 360;
+      const radius = Number.isFinite(detail.radius) ? detail.radius : 0;
       const centre = G.screenToCanvas(st.viewport, {
         x: st.canvasSize.w / 2,
         y: st.canvasSize.h / 2,
       });
       const rect = {
-        x: Math.round(centre.x - 240),
-        y: Math.round(centre.y - 180),
-        w: 480,
-        h: 360,
+        x: Math.round(centre.x - width / 2),
+        y: Math.round(centre.y - height / 2),
+        w: width,
+        h: height,
       };
       const pg = st.doc.pages.find((p) => p.id === st.activePageId);
       let parentId = G.findFrameAtPoint(st.doc.nodes, pg, centre);
@@ -1754,8 +1758,32 @@ export default function Viewport() {
       if (parentId && (st.doc.nodes[parentId]?.layout?.mode === "flex" || st.doc.nodes[parentId]?.layout?.mode === "grid")) {
         parentId = null;
       }
+
+      if (detail.kind === "gradient" && detail.fill) {
+        const node = createNode(st.doc, "rect", rect, parentId);
+        node.name = detail.name || "Gradient";
+        node.style = {
+          ...(node.style || {}),
+          fill: detail.fill,
+          fills: [detail.fill],
+          radius,
+          opacity: 1,
+        };
+        st.addNode(node);
+        st.setSelection([node.id]);
+        st.setActiveTool("move");
+        st.showToast?.({ message: `Added "${node.name}" gradient` });
+        return;
+      }
+
       const node = createNode(st.doc, "shader", rect, parentId);
+      if (detail.name) node.name = detail.name;
+      if (detail.shader) node.shader = detail.shader;
+      if (radius > 0) {
+        node.style = { ...(node.style || {}), radius };
+      }
       st.addNode(node);
+      st.setSelection([node.id]);
       st.setActiveTool("move");
     };
     window.addEventListener("canvastool:add-shader", handler);
