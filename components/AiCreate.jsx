@@ -20,7 +20,6 @@ import {
 } from "react";
 import {
   AlertTriangle,
-  Anchor,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -315,6 +314,47 @@ function updateSettingsEverywhere(nextSettings) {
   updateShared({ settings: saved });
 }
 
+/**
+ * Downscale multi-MB reference images cleanly for fast, reliable multimodal AI
+ * vision requests (avoiding huge payloads, slow D1 saves, or stack overflows).
+ */
+function optimizeImageDataUrlForAi(dataUrl, mimeType = "image/png", maxEdge = 1600, maxLength = 1_100_000) {
+  if (typeof window === "undefined" || !dataUrl || dataUrl.length <= maxLength) {
+    return Promise.resolve(dataUrl);
+  }
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || 1200;
+        const h = img.naturalHeight || img.height || 800;
+        const scale = Math.min(1, maxEdge / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const outMime = mimeType === "image/webp" ? "image/webp" : "image/jpeg";
+        let compressed = canvas.toDataURL(outMime, 0.86);
+        if (compressed.length > maxLength) {
+          compressed = canvas.toDataURL("image/jpeg", 0.72);
+        }
+        resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 function readFileAsAttachment(file, fileId = null) {
   return new Promise((resolve) => {
     const isSvg =
@@ -327,7 +367,7 @@ function readFileAsAttachment(file, fileId = null) {
 
     if (isSvg) {
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         const svgText = String(reader.result || "");
         const s = svgText.indexOf("<svg");
         const e = svgText.lastIndexOf("</svg>");
@@ -335,6 +375,7 @@ function readFileAsAttachment(file, fileId = null) {
           s >= 0 && e >= 0
             ? svgText.slice(s, e + 6).replace(/<script[\s\S]*?<\/script>/gi, "")
             : svgText;
+        const cloudUrl = fileId ? await uploadChatImageToCloud(file, fileId, attId) : null;
         resolve({
           id: attId,
           name: file.name,
@@ -343,6 +384,7 @@ function readFileAsAttachment(file, fileId = null) {
           sizeLabel,
           svgText: cleanSvg,
           dataUrl: `data:image/svg+xml;utf8,${encodeURIComponent(cleanSvg)}`,
+          ...(cloudUrl ? { url: cloudUrl } : {}),
         });
       };
       reader.readAsText(file);
@@ -351,15 +393,18 @@ function readFileAsAttachment(file, fileId = null) {
 
     const reader = new FileReader();
     reader.onload = async () => {
-      const dataUrl = String(reader.result || "");
-      const cloudUrl = fileId ? await uploadChatImageToCloud(file, fileId, attId) : null;
+      const rawDataUrl = String(reader.result || "");
+      const [cloudUrl, aiDataUrl] = await Promise.all([
+        fileId ? uploadChatImageToCloud(file, fileId, attId) : Promise.resolve(null),
+        optimizeImageDataUrlForAi(rawDataUrl, file.type || "image/png"),
+      ]);
       resolve({
         id: attId,
         name: file.name,
         kind: "image",
-        mimeType: file.type || "image/png",
+        mimeType: aiDataUrl.startsWith("data:image/jpeg") ? "image/jpeg" : file.type || "image/png",
         sizeLabel,
-        dataUrl,
+        dataUrl: aiDataUrl,
         ...(cloudUrl ? { url: cloudUrl } : {}),
       });
     };
@@ -746,6 +791,19 @@ async function sendAiPrompt(
   try {
     const st = useEditorStore.getState();
     const canvasContext = buildCanvasContext(st);
+    const preparedAttachments = await Promise.all(
+      currentAttachments.map(async (a) => {
+        if (a?.kind === "image" && a.dataUrl && a.dataUrl.length > 1_100_000) {
+          const compactUrl = await optimizeImageDataUrlForAi(a.dataUrl, a.mimeType || "image/png");
+          return {
+            ...a,
+            dataUrl: compactUrl,
+            mimeType: compactUrl.startsWith("data:image/jpeg") ? "image/jpeg" : a.mimeType,
+          };
+        }
+        return a;
+      }),
+    );
     const apiMessages = nextMessages.slice(-12).map((m, idx, arr) => {
       const prefix =
         idx === arr.length - 1 && m.mentionedLayers?.length
@@ -763,24 +821,32 @@ async function sendAiPrompt(
       };
     });
 
-    const res = await fetch("/api/ai/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider: selectedModel.provider,
-        apiModelId: selectedModel.apiModelId,
-        baseUrl: selectedModel.baseUrl,
-        keys: selectedModel.activeKeys.map((k) => ({
-          id: k.id,
-          key: k.key,
-          label: k.label,
-        })),
-        messages: apiMessages,
-        attachments: currentAttachments,
-        canvasContext,
-        needsTitle,
-      }),
-    });
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const fetchTimeout = controller ? setTimeout(() => controller.abort(), 210000) : null;
+    let res;
+    try {
+      res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        ...(controller ? { signal: controller.signal } : {}),
+        body: JSON.stringify({
+          provider: selectedModel.provider,
+          apiModelId: selectedModel.apiModelId,
+          baseUrl: selectedModel.baseUrl,
+          keys: selectedModel.activeKeys.map((k) => ({
+            id: k.id,
+            key: k.key,
+            label: k.label,
+          })),
+          messages: apiMessages,
+          attachments: preparedAttachments,
+          canvasContext,
+          needsTitle,
+        }),
+      });
+    } finally {
+      if (fetchTimeout) clearTimeout(fetchTimeout);
+    }
 
     if (activeRequestId !== reqId) return;
 
@@ -847,29 +913,36 @@ async function sendAiPrompt(
     let appliedBadge = "";
     let appliedCount = 0;
 
-    if (parsed.canvasPayload) {
-      const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
-      if (resApply?.appliedCount > 0) {
-        appliedCount += resApply.appliedCount;
-        appliedBadge = resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`;
+    try {
+      if (parsed.canvasPayload) {
+        const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
+        if (resApply?.appliedCount > 0) {
+          appliedCount += resApply.appliedCount;
+          appliedBadge = resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`;
+        }
       }
-    }
-    if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
-      const svgCount = insertSvgMarkupsIntoCanvas(parsed.svgMarkups, userMsg.text.slice(0, 36));
-      if (svgCount > 0) {
-        appliedCount += svgCount;
-        appliedBadge = appliedBadge
-          ? `${appliedBadge} + ${svgCount} SVG(s)`
-          : svgCount === 1
-            ? "Inserted SVG onto canvas"
-            : `Inserted ${svgCount} SVGs onto canvas`;
+      if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
+        const svgCount = insertSvgMarkupsIntoCanvas(parsed.svgMarkups, userMsg.text.slice(0, 36));
+        if (svgCount > 0) {
+          appliedCount += svgCount;
+          appliedBadge = appliedBadge
+            ? `${appliedBadge} + ${svgCount} SVG(s)`
+            : svgCount === 1
+              ? "Inserted SVG onto canvas"
+              : `Inserted ${svgCount} SVGs onto canvas`;
+        }
+      } else if (!appliedCount && parsed.htmlMarkup) {
+        const htmlCount = insertHtmlMarkupIntoCanvas(parsed.htmlMarkup, preferredIds);
+        if (htmlCount > 0) {
+          appliedCount += htmlCount;
+          appliedBadge = `Adopted HTML/CSS design onto canvas`;
+        }
       }
-    } else if (!appliedCount && parsed.htmlMarkup) {
-      const htmlCount = insertHtmlMarkupIntoCanvas(parsed.htmlMarkup, preferredIds);
-      if (htmlCount > 0) {
-        appliedCount += htmlCount;
-        appliedBadge = `Adopted HTML/CSS design onto canvas`;
+    } catch (applyErr) {
+      if (!appliedBadge && parsed.canvasPayload?.summary) {
+        appliedBadge = parsed.canvasPayload.summary;
       }
+      console.warn("AI post-apply canvas warning:", applyErr);
     }
 
     const looksUnappliedClaim =
@@ -889,7 +962,7 @@ async function sendAiPrompt(
       promptText: userMsg.text,
       promptLayers: targetedLayers,
       promptAttachments: userMsg.attachments,
-      text: parsed.displayText,
+      text: parsed.displayText || appliedBadge || "Updated canvas.",
       appliedBadge,
       appliedCount,
       undone: false,
@@ -910,8 +983,13 @@ async function sendAiPrompt(
       [];
     const finalMsgs = [...curMsgs, assistantMsg];
     const aiTitle = data?.suggestedTitle?.trim() || null;
+    updateShared({
+      busy: false,
+      busyStartedAt: null,
+      busyStage: "",
+      messages: finalMsgs,
+    });
     persistActiveThread(finalMsgs, aiTitle, threadId);
-    updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
   } catch (err) {
     if (activeRequestId !== reqId || err?.name === "AbortError") {
       updateShared({ busy: false, busyStartedAt: null, busyStage: "" });
@@ -2340,7 +2418,18 @@ export function AiChatSidebar() {
           >
             <Menu size={14} />
           </button>
-          <Anchor size={14} strokeWidth={1.8} className="text-[var(--text-1)] shrink-0" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand-logo-light.png"
+            alt="Anchor"
+            className="w-5 h-5 rounded-md border border-[#E4E4E7] object-cover shrink-0 block dark:hidden"
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand-logo-dark.png"
+            alt="Anchor"
+            className="w-5 h-5 rounded-md border border-[#27272A] object-cover shrink-0 hidden dark:block"
+          />
           <span
             className="text-[12.5px] font-semibold truncate"
             title={activeThread?.title || "Anchor AI"}
@@ -2429,9 +2518,18 @@ export function AiChatSidebar() {
             />
           ) : (
             <div className="h-full flex flex-col justify-center items-center text-center px-4 py-8 space-y-4">
-              <div className="w-8 h-8 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-1)] flex items-center justify-center">
-                <Anchor size={15} strokeWidth={1.75} />
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand-logo-light.png"
+                alt="Anchor"
+                className="w-9 h-9 rounded-xl border border-[#E4E4E7] object-cover shrink-0 block dark:hidden"
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand-logo-dark.png"
+                alt="Anchor"
+                className="w-9 h-9 rounded-xl border border-[#27272A] object-cover shrink-0 hidden dark:block"
+              />
               <div className="space-y-1">
                 <div className="text-[13px] font-semibold">Anchor AI</div>
                 <p className="text-[11px] text-[var(--text-2)] leading-relaxed">

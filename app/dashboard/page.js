@@ -361,22 +361,7 @@ function RecentsContent({
     () => (files ? files.filter((f) => !f.archived) : []),
     [files]
   );
-  const archivedCount = useMemo(
-    () => (files ? files.filter((f) => f.archived).length : 0),
-    [files]
-  );
-
   const currentPlan = planOf(planId);
-  const storageLabel = configured
-    ? r2Configured
-      ? "Cloudflare R2/D1"
-      : "Cloudflare D1"
-    : "Local";
-  const storageDetail = configured
-    ? r2Configured
-      ? "D1 metadata and R2 media"
-      : "D1 cloud persistence"
-    : "Browser storage";
 
   const createFromTemplate = useCallback(
     async (templateId) => {
@@ -473,70 +458,6 @@ function RecentsContent({
 
   return (
     <div className="space-y-8">
-      {/* Workspace Summary Metrics Strip */}
-      <section aria-label="Workspace summary">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
-            <div className="text-xs font-normal text-[#737373] dark:text-[#85858B]">
-              Active files
-            </div>
-            <div className="mt-2 text-2xl font-medium tracking-[-0.02em] text-[#171717] dark:text-[#EDEDED] tabular-nums">
-              {files === null ? "—" : activeFiles.length}
-            </div>
-            <div className="mt-1 text-xs text-[#525252] dark:text-[#A1A1A6] tabular-nums">
-              {planId === "pro"
-                ? "Unlimited capacity"
-                : `${Math.min(activeFiles.length, currentPlan.maxFiles)} of ${currentPlan.maxFiles} on Free`}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
-            <div className="text-xs font-normal text-[#737373] dark:text-[#85858B]">
-              Archived
-            </div>
-            <div className="mt-2 text-2xl font-medium tracking-[-0.02em] text-[#171717] dark:text-[#EDEDED] tabular-nums">
-              {files === null ? "—" : archivedCount}
-            </div>
-            <div className="mt-1 text-xs text-[#525252] dark:text-[#A1A1A6]">
-              Restorable anytime
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
-            <div className="text-xs font-normal text-[#737373] dark:text-[#85858B]">
-              Storage mode
-            </div>
-            <div className="mt-2 text-2xl font-medium tracking-[-0.02em] text-[#171717] dark:text-[#EDEDED] truncate">
-              {storageLabel}
-            </div>
-            <div className="mt-1 text-xs text-[#525252] dark:text-[#A1A1A6] truncate">
-              {storageDetail}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none">
-            <div className="text-xs font-normal text-[#737373] dark:text-[#85858B]">
-              Plan
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-2xl font-medium tracking-[-0.02em] text-[#171717] dark:text-[#EDEDED] tabular-nums">
-                {currentPlan.name}
-              </span>
-              <button
-                type="button"
-                onClick={openUpgrade}
-                className={`text-xs font-medium text-[#0070C9] dark:text-[#38A8FF] hover:underline focus-visible:outline-2 focus-visible:outline-[#0D99FF] rounded ${TRANSITION_CLS}`}
-              >
-                {planId === "pro" ? "Manage" : "Upgrade"}
-              </button>
-            </div>
-            <div className="mt-1 text-xs text-[#525252] dark:text-[#A1A1A6] tabular-nums">
-              {currentPlan.versionCap} versions per file
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Quick-Start Bar & Starter Templates */}
       <section aria-label="Quick start" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -562,15 +483,6 @@ function RecentsContent({
             >
               <Upload size={16} strokeWidth={1.5} aria-hidden="true" />
               <span>Import JSON</span>
-            </button>
-            <button
-              type="button"
-              disabled={Boolean(creatingId)}
-              onClick={() => createFromTemplate("blank")}
-              className={`inline-flex h-9 items-center gap-2 rounded-lg bg-[#171717] dark:bg-[#EDEDED] px-4 text-[13px] font-medium text-white dark:text-[#141415] hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#0D99FF] ${TRANSITION_CLS}`}
-            >
-              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              <span>New file</span>
             </button>
           </div>
         </div>

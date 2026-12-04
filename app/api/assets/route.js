@@ -21,6 +21,7 @@ const ALLOWED_TYPES = new Map([
   ["image/webp", "webp"],
   ["image/gif", "gif"],
   ["image/avif", "avif"],
+  ["image/svg+xml", "svg"],
 ]);
 
 const MAX_BYTES = 15 * 1024 * 1024;

@@ -13,7 +13,65 @@
  *  }
  */
 
+import http from "node:http";
+import https from "node:https";
 import { NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * Perform a JSON POST directly using Node http/https so large multimodal payloads
+ * never hit Next.js dev-server fetch body inspection recursion (RangeError: Maximum call stack size exceeded).
+ */
+function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 180000) {
+  return new Promise((resolve, reject) => {
+    const bodyStr = JSON.stringify(payloadObj);
+    const bodyBuf = Buffer.from(bodyStr, "utf8");
+    const parsedUrl = new URL(urlString);
+    const transport = parsedUrl.protocol === "http:" ? http : https;
+
+    const req = transport.request(
+      {
+        protocol: parsedUrl.protocol,
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port || undefined,
+        path: `${parsedUrl.pathname}${parsedUrl.search}`,
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Length": bodyBuf.length,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let json = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch {
+            json = null;
+          }
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode || 500,
+            data: json,
+            rawText: text,
+          });
+        });
+      },
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`AI provider timed out after ${Math.round(timeoutMs / 1000)}s`));
+    });
+    req.on("error", (err) => reject(err));
+    req.write(bodyBuf);
+    req.end();
+  });
+}
 
 const OPENAI_COMPAT_ENDPOINTS = {
   openai: "https://api.openai.com/v1/chat/completions",
@@ -120,9 +178,15 @@ function classifyFailure(status, message) {
 }
 
 function parseDataUrl(dataUrl) {
-  const match = /^data:([^;]+);base64,(.+)$/s.exec(String(dataUrl || ""));
-  if (!match) return null;
-  return { mimeType: match[1], base64: match[2] };
+  const s = String(dataUrl || "");
+  if (!s.startsWith("data:")) return null;
+  const marker = ";base64,";
+  const idx = s.indexOf(marker);
+  if (idx < 5) return null;
+  const mimeType = s.slice(5, idx).trim();
+  const base64 = s.slice(idx + marker.length);
+  if (!mimeType || !base64) return null;
+  return { mimeType, base64 };
 }
 
 function formatAttachmentsText(attachments = []) {
@@ -137,7 +201,7 @@ function formatAttachmentsText(attachments = []) {
   return parts.join("");
 }
 
-async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, messages, attachments }) {
+async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
   const formattedMessages = [
     { role: "system", content: systemPrompt },
     ...messages.map((m, idx) => {
@@ -175,17 +239,18 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, mes
     headers["X-Title"] = "Anchor Studio";
   }
 
-  const res = await fetch(endpoint, {
-    method: "POST",
+  const res = await postJsonNode(
+    endpoint,
     headers,
-    body: JSON.stringify({
+    {
       model,
       messages: formattedMessages,
       temperature: 0.5,
-    }),
-  });
+    },
+    timeoutMs,
+  );
 
-  const data = await res.json().catch(() => null);
+  const data = res.data;
   if (!res.ok) {
     const errMsg =
       data?.error?.message ||
@@ -201,7 +266,7 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, mes
   return { ok: true, reply };
 }
 
-async function callAnthropic({ apiKey, model, systemPrompt, messages, attachments }) {
+async function callAnthropic({ apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
   const formattedMessages = messages.map((m, idx) => {
     const isLastUser = idx === messages.length - 1 && m.role === "user";
     const currentAtts = isLastUser ? attachments || [] : [];
@@ -237,22 +302,23 @@ async function callAnthropic({ apiKey, model, systemPrompt, messages, attachment
     };
   });
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
+  const res = await postJsonNode(
+    "https://api.anthropic.com/v1/messages",
+    {
       "Content-Type": "application/json",
       "x-api-key": apiKey,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify({
+    {
       model,
       max_tokens: 4096,
       system: systemPrompt,
       messages: formattedMessages,
-    }),
-  });
+    },
+    timeoutMs,
+  );
 
-  const data = await res.json().catch(() => null);
+  const data = res.data;
   if (!res.ok) {
     const errMsg =
       data?.error?.message ||
@@ -270,7 +336,7 @@ async function callAnthropic({ apiKey, model, systemPrompt, messages, attachment
   return { ok: true, reply };
 }
 
-async function callGemini({ apiKey, model, systemPrompt, messages, attachments }) {
+async function callGemini({ apiKey, model, systemPrompt, messages, attachments, timeoutMs = 180000 }) {
   const contents = messages.map((m, idx) => {
     const isLastUser = idx === messages.length - 1 && m.role === "user";
     const currentAtts = isLastUser ? attachments || [] : [];
@@ -303,17 +369,18 @@ async function callGemini({ apiKey, model, systemPrompt, messages, attachments }
     model,
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  const res = await postJsonNode(
+    endpoint,
+    { "Content-Type": "application/json" },
+    {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
       generationConfig: { temperature: 0.4, maxOutputTokens: 16384 },
-    }),
-  });
+    },
+    timeoutMs,
+  );
 
-  const data = await res.json().catch(() => null);
+  const data = res.data;
   if (!res.ok) {
     const errMsg =
       data?.error?.message ||
@@ -340,7 +407,7 @@ function hasCanvasArtifact(replyText) {
   if (/"action"\s*:\s*"(?:create_frame|create_node|patch_node|update_node|move_node|duplicate_node|replace_node|delete_node|add_token)"/i.test(text)) {
     return true;
   }
-  if (/<svg[\s\S]*<\/svg>/i.test(text)) return true;
+  if (text.includes("<svg") && text.includes("</svg>")) return true;
   return false;
 }
 
@@ -365,12 +432,13 @@ async function invokeProvider({
   systemPrompt,
   messages,
   attachments,
+  timeoutMs = 180000,
 }) {
   if (provider === "anthropic") {
-    return callAnthropic({ apiKey, model: apiModelId, systemPrompt, messages, attachments });
+    return callAnthropic({ apiKey, model: apiModelId, systemPrompt, messages, attachments, timeoutMs });
   }
   if (provider === "google") {
-    return callGemini({ apiKey, model: apiModelId, systemPrompt, messages, attachments });
+    return callGemini({ apiKey, model: apiModelId, systemPrompt, messages, attachments, timeoutMs });
   }
   const endpoint =
     provider === "custom"
@@ -383,6 +451,7 @@ async function invokeProvider({
     systemPrompt,
     messages,
     attachments,
+    timeoutMs,
   });
 }
 
@@ -435,8 +504,22 @@ export async function POST(request) {
           systemPrompt,
           messages: validMessages,
           attachments,
+          timeoutMs: 180000,
         });
       } catch (networkErr) {
+        const isLocalRuntimeError =
+          networkErr instanceof RangeError ||
+          networkErr instanceof TypeError && !String(networkErr?.message || "").toLowerCase().includes("fetch");
+        if (isLocalRuntimeError) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Request payload/runtime error: ${networkErr?.message || "Unexpected error"}. Try a smaller image if very large.`,
+              keyAttempts: [],
+            },
+            { status: 500 },
+          );
+        }
         result = {
           ok: false,
           status: 502,
@@ -464,6 +547,7 @@ export async function POST(request) {
               systemPrompt,
               messages: repairMessages,
               attachments: [],
+              timeoutMs: 60000,
             });
             if (repaired.ok && hasCanvasArtifact(repaired.reply)) {
               finalReply = repaired.reply;
@@ -496,6 +580,7 @@ export async function POST(request) {
                     "You name design assistant chat threads. Return ONLY a short 2 to 5 word title in plain text with no quotes or trailing punctuation.",
                   messages: [{ role: "user", text: `Name this chat: ${cleanPrompt}` }],
                   attachments: [],
+                  timeoutMs: 8000,
                 });
                 if (titleRes.ok && titleRes.reply) {
                   const cleanTitle = titleRes.reply

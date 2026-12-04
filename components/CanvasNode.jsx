@@ -15,7 +15,11 @@
  * Pure rendering only: all pointer interaction lives in Viewport.jsx,
  * which hit-tests via the `data-node-id` attribute below.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Play } from "lucide-react";
+
+const PreviewModeContext = createContext(false);
+export const PreviewModeProvider = PreviewModeContext.Provider;
 import { cleanAndNormalizeHtml, applyStyleToRange, normalizeElement } from "@/lib/richtext";
 import {
   buildFilterCss,
@@ -349,14 +353,28 @@ function styleProps(node, tokens) {
   const marginLayout = node.layout?.margin ?? node.margin;
   if (marginLayout) {
     const marTop = resolveNumeric(marginLayout.t ?? marginLayout.v ?? 0, tokens);
+    const marRight = resolveNumeric(marginLayout.r ?? marginLayout.h ?? 0, tokens);
     const marBottom = resolveNumeric(marginLayout.b ?? marginLayout.v ?? 0, tokens);
-    const isAutoH = Boolean(node.centerX || marginLayout.autoH || (marginLayout.auto && marginLayout.auto.left && marginLayout.auto.right) || marginLayout.l === "auto" || marginLayout.r === "auto");
-    const isAutoV = Boolean(node.centerY || marginLayout.autoV || (marginLayout.auto && marginLayout.auto.top && marginLayout.auto.bottom) || marginLayout.t === "auto" || marginLayout.b === "auto");
-    
-    out.marginTop = isAutoV ? "auto" : (marTop ? `${marTop}px` : undefined);
-    out.marginRight = isAutoH ? "auto" : (marginLayout.r ? `${resolveNumeric(marginLayout.r ?? marginLayout.h ?? 0, tokens)}px` : undefined);
-    out.marginBottom = isAutoV ? "auto" : (marBottom ? `${marBottom}px` : undefined);
-    out.marginLeft = isAutoH ? "auto" : (marginLayout.l ? `${resolveNumeric(marginLayout.l ?? marginLayout.h ?? 0, tokens)}px` : undefined);
+    const marLeft = resolveNumeric(marginLayout.l ?? marginLayout.h ?? 0, tokens);
+    const centerBothH = Boolean(
+      node.centerX ||
+      marginLayout.autoH ||
+      (marginLayout.auto && marginLayout.auto.left && marginLayout.auto.right),
+    );
+    const centerBothV = Boolean(
+      node.centerY ||
+      marginLayout.autoV ||
+      (marginLayout.auto && marginLayout.auto.top && marginLayout.auto.bottom),
+    );
+    const autoT = centerBothV || marginLayout.t === "auto" || Boolean(marginLayout.auto?.top);
+    const autoR = centerBothH || marginLayout.r === "auto" || Boolean(marginLayout.auto?.right);
+    const autoB = centerBothV || marginLayout.b === "auto" || Boolean(marginLayout.auto?.bottom);
+    const autoL = centerBothH || marginLayout.l === "auto" || Boolean(marginLayout.auto?.left);
+
+    out.marginTop = autoT ? "auto" : (marTop ? `${marTop}px` : undefined);
+    out.marginRight = autoR ? "auto" : (marRight ? `${marRight}px` : undefined);
+    out.marginBottom = autoB ? "auto" : (marBottom ? `${marBottom}px` : undefined);
+    out.marginLeft = autoL ? "auto" : (marLeft ? `${marLeft}px` : undefined);
   } else {
     if (node.centerX) {
       out.marginLeft = "auto";
@@ -836,42 +854,98 @@ function FrameNameLabel({ node, isSelected }) {
   return (
     <div style={containerStyle}>
       <div
-        data-frame-title-id={node.id}
-        onPointerDown={(e) => {
-          if (e.detail >= 2) {
-            e.stopPropagation();
-            e.preventDefault();
-            setIsEditing(true);
-            setEditName(node.name || "");
-          }
-        }}
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          setIsEditing(true);
-          setEditName(node.name || "");
-        }}
         style={{
           position: "absolute",
           left: 0,
           bottom: "calc(100% + 6px)",
+          width: Math.max(96, Math.round(w * zoom)),
           transformOrigin: "bottom left",
           transform: `scale(${invZoom})`,
-          fontSize: "11px",
-          lineHeight: "14px",
-          fontFamily: "var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif)",
-          color: isSelected ? "var(--accent)" : "var(--text-2)",
-          fontWeight: isSelected ? 600 : 400,
-          userSelect: "none",
-          pointerEvents: "auto",
-          whiteSpace: "nowrap",
-          cursor: "default",
-          padding: "2px 4px",
-          borderRadius: "3px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
+          pointerEvents: "none",
         }}
-        title="Double-click to rename"
       >
-        {node.name || "Frame"}
+        <div
+          data-frame-title-id={node.id}
+          onPointerDown={(e) => {
+            if (e.detail >= 2) {
+              e.stopPropagation();
+              e.preventDefault();
+              setIsEditing(true);
+              setEditName(node.name || "");
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            setIsEditing(true);
+            setEditName(node.name || "");
+          }}
+          style={{
+            fontSize: "11px",
+            lineHeight: "14px",
+            fontFamily: "var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif)",
+            color: isSelected ? "var(--accent)" : "var(--text-2)",
+            fontWeight: isSelected ? 600 : 400,
+            userSelect: "none",
+            pointerEvents: "auto",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            minWidth: 0,
+            cursor: "default",
+            padding: "2px 4px",
+            borderRadius: "3px",
+          }}
+          title="Double-click to rename"
+        >
+          <span>{node.name || "Frame"}</span>
+          {Number.isFinite(w) && w > 0 && (
+            <span style={{ opacity: 0.6, marginLeft: "4px", fontWeight: 400 }}>
+              · {Math.round(w)}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-frame-preview-btn={node.id}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            useEditorStore.getState().setPreviewFrameId(node.id);
+          }}
+          title={`Preview "${node.name || "Frame"}"`}
+          aria-label={`Preview ${node.name || "Frame"}`}
+          style={{
+            pointerEvents: "auto",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "2px",
+            flexShrink: 0,
+            color: isSelected ? "var(--accent)" : "var(--text-2)",
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            cursor: "pointer",
+            transition: "color 120ms ease, opacity 120ms ease",
+          }}
+          className="hover:!text-[var(--text-1)]"
+        >
+          <Play size={13} strokeWidth={1.6} />
+        </button>
       </div>
     </div>
   );
@@ -1308,8 +1382,11 @@ function TextNodeContent({ node, tokens, common }) {
           boxSizing: "border-box",
           cursor: isEditing ? "text" : common.cursor,
           ...rawProps,
-          width: common.width,
-          maxWidth: common.maxWidth,
+          width:
+            activeTruncate && common.width === "max-content"
+              ? (node.size?.w?.px > 0 ? `${node.size.w.px}px` : "100%")
+              : common.width,
+          maxWidth: activeTruncate ? (common.maxWidth || "100%") : common.maxWidth,
           minWidth: 0,
           overflow: activeTruncate ? "hidden" : (node.rawStyle?.overflow || common.overflow || undefined),
         }}
@@ -1408,6 +1485,7 @@ export default function CanvasNode({
 }) {
   const editingTextId = useEditorStore((s) => s.editingTextId);
   const isSelected = useEditorStore((s) => s.selection.includes(node?.id));
+  const isPreviewMode = useContext(PreviewModeContext);
   if (!node || node.hidden || node.visible === false || node.style?.opacity === 0) return null;
 
   const isRootFrame = (node.type === "frame" || node.type === "rect") && (node.parentId === null || !node.parentId);
@@ -1486,7 +1564,10 @@ export default function CanvasNode({
       }
     } else if (node.type === "text" && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto" || !node.size?.w)) {
       const isNowrap = node.text?.wrap === "none" || node.text?.wrap === "nowrap";
-      box.width = isNowrap ? "max-content" : "fit-content";
+      const isTrunc = Boolean(node.text?.truncation || node.rawStyle?.["text-overflow"] === "ellipsis");
+      box.width = isTrunc
+        ? (nodeSize.w?.px > 0 ? `${nodeSize.w.px}px` : "100%")
+        : (isNowrap ? "max-content" : "fit-content");
       const isAbs = !!(node.position?.absolute || node.absolutePosition);
       if (isAbs) {
         box.maxWidth = node.text?.maxWidth ? `${node.text.maxWidth}px` : undefined;
@@ -1598,7 +1679,10 @@ export default function CanvasNode({
       }
     } else if (node.type === "text" && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto" || !node.size?.w)) {
       const isNowrap = node.text?.wrap === "none" || node.text?.wrap === "nowrap";
-      box.width = isNowrap ? "max-content" : "fit-content";
+      const isTrunc = Boolean(node.text?.truncation || node.rawStyle?.["text-overflow"] === "ellipsis");
+      box.width = isTrunc
+        ? (nodeSize.w?.px > 0 ? `${nodeSize.w.px}px` : "100%")
+        : (isNowrap ? "max-content" : "fit-content");
       const isAbs = !!(node.position?.absolute || node.absolutePosition);
       if (isAbs) {
         box.maxWidth = node.text?.maxWidth ? `${node.text.maxWidth}px` : undefined;
@@ -1653,7 +1737,7 @@ export default function CanvasNode({
   const common = {
     ...box,
     ...styleProps(node, tokens),
-    userSelect: "none",
+    userSelect: isPreviewMode ? "text" : "none",
     boxSizing: "border-box",
     ...(node.clipContent || node.style?.overflow === "hidden" ? { overflow: "hidden" } : {}),
     ...(isNodeHidden ? { display: "none" } : {}),
@@ -2085,13 +2169,13 @@ export default function CanvasNode({
             zIndexOverride={idx + 1}
           />
         ))}
-        {node.type === "frame" && <GuideOverlays node={node} />}
+        {!isPreviewMode && node.type === "frame" && <GuideOverlays node={node} />}
       </div>
     );
   }
 
   // Root frames get a name label above them, like design tools show.
-  if (isRootFrame) {
+  if (isRootFrame && !isPreviewMode) {
     return (
       <>
         <FrameNameLabel node={node} isSelected={isSelected} />

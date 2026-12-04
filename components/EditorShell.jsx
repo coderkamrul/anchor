@@ -40,6 +40,7 @@ import UpgradeDialog from "./UpgradeDialog";
 import ConnectAgentModal from "./ConnectAgentModal";
 import AddSvgModal from "./AddSvgModal";
 import ShaderModal from "./ShaderModal";
+import FramePreviewModal from "./FramePreviewModal";
 import AiCreateButtons, {
   AiChatFloating,
   AiChatSidebar,
@@ -3178,6 +3179,7 @@ export default function EditorShell({ fileId }) {
 
   useEffect(() => {
     const handleGlobalKeys = (e) => {
+      if (useEditorStore.getState().previewFrameId) return;
       // Suppress browser zoom shortcuts and route them exclusively to canvas zoom
       if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+" || e.code === "Equal")) {
         e.preventDefault();
@@ -3602,6 +3604,7 @@ export default function EditorShell({ fileId }) {
         isOpen={isShaderModalOpen}
         onClose={() => setIsShaderModalOpen(false)}
       />
+      <FramePreviewModal />
       {pendingLeaveHref && (
         <div
           className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
