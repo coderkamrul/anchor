@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import {
+  clearMediaBackups,
   collectUsedMedia,
   collectMediaUrlsFromDoc,
   diffRemovedMedia,
+  diffRestoredMedia,
+  getMediaBackup,
+  seedMediaBackup,
 } from "../lib/doc-assets.js";
 
 let passed = 0;
@@ -74,6 +78,31 @@ await test("diffRemovedMedia detects replaced fill image URLs", async () => {
   assert.deepEqual(nextAssets, { "a-new": newUrl });
 });
 
+await test("diffRestoredMedia and backup cache restore URLs on undo/redo transitions", async () => {
+  clearMediaBackups();
+  const url = "https://cdn.example.com/anchor/user-1/file-1/photo.png";
+  seedMediaBackup(url, "data:image/png;base64,iVBORw0KGgo=", {
+    contentType: "image/png",
+  });
+  const backup = getMediaBackup(url);
+  assert.ok(backup);
+  assert.equal(backup.key, "anchor/user-1/file-1/photo.png");
+
+  const deletedDoc = { assets: {}, nodes: {} };
+  const undoneDoc = {
+    assets: { "a-1": url },
+    nodes: { n1: { id: "n1", type: "image", src: url, image: { assetId: "a-1", url } } },
+  };
+  const { restoredUrls } = diffRestoredMedia(deletedDoc, undoneDoc);
+  assert.deepEqual(restoredUrls, [url]);
+
+  // Redo back to deletedDoc removes it again
+  const redone = diffRemovedMedia(undoneDoc, deletedDoc);
+  assert.deepEqual(redone.removedUrls, [url]);
+  clearMediaBackups();
+  assert.equal(getMediaBackup(url), null);
+});
+
 await test("live Cloudflare R2 project folder upload, list, and delete round-trip", async () => {
   if (fs.existsSync(".env.local")) {
     for (const line of fs.readFileSync(".env.local", "utf8").split("\n")) {
@@ -99,6 +128,7 @@ await test("live Cloudflare R2 project folder upload, list, and delete round-tri
   const {
     S3Client,
     PutObjectCommand,
+    GetObjectCommand,
     ListObjectsV2Command,
     DeleteObjectsCommand,
   } = require("@aws-sdk/client-s3");
@@ -129,6 +159,40 @@ await test("live Cloudflare R2 project folder upload, list, and delete round-tri
   assert.equal((listedBefore.Contents || []).length, 1);
   assert.equal(listedBefore.Contents[0].Key, key);
 
+  // Read backup bytes before deleting (Undo backup capture), delete from R2, verify gone,
+  // then restore back to exact R2 key (Undo) and verify present again, then clean up.
+  const fetched = await client.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+  const rawBytes = Buffer.from(await fetched.Body.transformToByteArray());
+  assert.equal(rawBytes.toString("hex"), "89504e470d0a1a0a");
+
+  await client.send(
+    new DeleteObjectsCommand({
+      Bucket: R2_BUCKET,
+      Delete: { Objects: [{ Key: key }], Quiet: true },
+    }),
+  );
+
+  const listedAfterDelete = await client.send(
+    new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: `${rootFolder}/${testOwner}/${testProj}/` }),
+  );
+  assert.equal((listedAfterDelete.Contents || []).length, 0);
+
+  // Simulate Undo restore back to exact key
+  await client.send(
+    new PutObjectCommand({
+      Bucket: R2_BUCKET,
+      Key: key,
+      Body: rawBytes,
+      ContentType: "image/png",
+    }),
+  );
+  const listedAfterUndo = await client.send(
+    new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: `${rootFolder}/${testOwner}/${testProj}/` }),
+  );
+  assert.equal((listedAfterUndo.Contents || []).length, 1);
+  assert.equal(listedAfterUndo.Contents[0].Key, key);
+
+  // Final cleanup
   await client.send(
     new DeleteObjectsCommand({
       Bucket: R2_BUCKET,

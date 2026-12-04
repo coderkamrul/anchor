@@ -7,6 +7,7 @@ import {
   isR2Configured,
   listR2Prefix,
   r2KeyFromUrl,
+  readFromR2,
   safeR2Segment,
   uploadToR2,
 } from "@/lib/cloudflare-server";
@@ -110,19 +111,33 @@ export async function POST(request) {
     }
 
     const id = safeId(form.get("id"));
-    const projectSegment = safeR2Segment(
-      form.get("projectId") || form.get("fileId"),
-      "default",
-    );
-    const mediaRoot = getR2MediaFolder();
-    const key = `${mediaRoot}/${ownerPrefix}/${projectSegment}/${id}.${ext}`;
+    const requestedRestoreKey = String(form.get("restoreKey") || "").trim().replace(/^\/+/, "");
+    let key;
+    if (requestedRestoreKey) {
+      if (!isOwnedR2Key(requestedRestoreKey, ownerPrefix)) {
+        return NextResponse.json({ error: "Forbidden key" }, { status: 403 });
+      }
+      key = requestedRestoreKey;
+    } else {
+      const projectSegment = safeR2Segment(
+        form.get("projectId") || form.get("fileId"),
+        "default",
+      );
+      const mediaRoot = getR2MediaFolder();
+      key = `${mediaRoot}/${ownerPrefix}/${projectSegment}/${id}.${ext}`;
+    }
     const url = await uploadToR2({
       key,
       body: buffer,
       contentType: file.type,
     });
 
-    return NextResponse.json({ id, key, url });
+    return NextResponse.json({
+      id,
+      key,
+      url,
+      ...(requestedRestoreKey ? { restored: true } : {}),
+    });
   } catch (err) {
     console.error("canvas-tool: R2 upload failed", err);
     return NextResponse.json(
@@ -162,11 +177,50 @@ export async function DELETE(request) {
 
     const ownedKeys = [...new Set(keys.filter((k) => isOwnedR2Key(k, ownerPrefix)))];
     if (ownedKeys.length === 0) {
-      return NextResponse.json({ ok: true, deleted: [] });
+      return NextResponse.json({ ok: true, deleted: [], backups: [] });
+    }
+
+    const baseUrl = (process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+    const wantBackup = Boolean(body?.backup);
+    const backupKeySet = Array.isArray(body?.backupUrls)
+      ? new Set(
+          body.backupUrls
+            .map((u) => r2KeyFromUrl(u))
+            .filter((k) => k && isOwnedR2Key(k, ownerPrefix)),
+        )
+      : null;
+
+    const backups = [];
+    if (wantBackup) {
+      const keysToRead = backupKeySet
+        ? ownedKeys.filter((k) => backupKeySet.has(k))
+        : ownedKeys;
+      const results = await Promise.all(
+        keysToRead.slice(0, 12).map(async (key) => {
+          try {
+            const obj = await readFromR2(key);
+            if (!obj || obj.buffer.byteLength === 0 || obj.buffer.byteLength > MAX_BYTES) {
+              return null;
+            }
+            const url = baseUrl ? `${baseUrl}/${key}` : null;
+            return {
+              key,
+              url,
+              contentType: obj.contentType,
+              dataUrl: `data:${obj.contentType};base64,${obj.buffer.toString("base64")}`,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      for (const item of results) {
+        if (item) backups.push(item);
+      }
     }
 
     const deleted = await deleteManyFromR2(ownedKeys);
-    return NextResponse.json({ ok: true, deleted });
+    return NextResponse.json({ ok: true, deleted, backups });
   } catch (err) {
     console.error("canvas-tool: R2 delete failed", err);
     return NextResponse.json(
