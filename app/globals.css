@@ -336,21 +336,23 @@ aside *::-webkit-scrollbar,
    Ensures consistent stroke rendering and centering across the app.
    ========================================================================== */
 
-[data-inspector] svg,
-[data-panel] svg,
-[data-sidebar] svg,
-aside svg {
-  flex-shrink: 0;
-  display: inline-block;
-  vertical-align: middle;
-  shape-rendering: geometricPrecision;
-}
+@layer base {
+  [data-inspector] svg,
+  [data-panel] svg,
+  [data-sidebar] svg,
+  aside svg {
+    flex-shrink: 0;
+    display: inline-block;
+    vertical-align: middle;
+    shape-rendering: geometricPrecision;
+  }
 
-[data-inspector] button,
-[data-panel] button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  [data-inspector] button,
+  [data-panel] button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 /* ==========================================================================

@@ -2110,12 +2110,23 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
  *  and M5's Shader button — not a tool but a creation action (the
  *  Viewport creates the node at the viewport centre on the event). */
 const DEFAULT_BREAKPOINTS = [
-  { id: "desktop-lg", name: "Desktop", width: 1440, height: 900, desc: "Standard Web / Retina", icon: Monitor },
-  { id: "laptop", name: "Laptop", width: 1280, height: 800, desc: "MacBook / Ultrabook", icon: Laptop },
-  { id: "tablet", name: "Tablet", width: 768, height: 1024, desc: "iPad / Portrait", icon: Tablet },
-  { id: "mobile", name: "Mobile", width: 390, height: 844, desc: "iPhone 14 / 15 / 16", icon: Smartphone },
-  { id: "mobile-sm", name: "Mobile (Small)", width: 360, height: 800, desc: "Android Standard", icon: Smartphone },
+  { id: "desktop", name: "Desktop", width: 1920, height: 1080, containerWidth: 1440, desc: "Full HD • 1440px container", icon: Monitor },
+  { id: "desktop-1440", name: "Desktop (1440)", width: 1440, height: 900, containerWidth: 1280, desc: "Standard Web • 1280px container", icon: Monitor },
+  { id: "laptop", name: "Laptop", width: 1280, height: 800, containerWidth: 1024, desc: "MacBook / Ultrabook • 1024px container", icon: Laptop },
+  { id: "tablet", name: "Tablet", width: 768, height: 1024, containerWidth: 640, desc: "iPad / Portrait • 640px container", icon: Tablet },
+  { id: "mobile", name: "Mobile", width: 390, height: 844, containerWidth: 358, desc: "iPhone 14–16 • 358px container", icon: Smartphone },
+  { id: "mobile-sm", name: "Mobile (Small)", width: 360, height: 800, containerWidth: 328, desc: "Android Standard • 328px container", icon: Smartphone },
 ];
+
+function inferContainerWidth(vpWidth, tokens = []) {
+  const presets = new Map(DEFAULT_BREAKPOINTS.map((bp) => [bp.width, bp.containerWidth]));
+  if (presets.has(vpWidth)) return presets.get(vpWidth);
+  if (vpWidth >= 1900) return 1440;
+  if (vpWidth >= 1440) return 1280;
+  if (vpWidth >= 1200) return 1024;
+  if (vpWidth >= 768) return 640;
+  return Math.max(280, vpWidth - 32);
+}
 
 /** The exact tool buttons matching VerticalToolBar in light theme.
  *  Shared by the docked toolbar and the floating toolbar pill. */
@@ -2194,58 +2205,99 @@ function ToolButtons() {
   }, [breakpointsOpen]);
 
   // Build deduplicated breakpoints list so no width is repeated
-  const themeTokens = (tokens || []).filter(
-    (t) => t.type === "breakpoint" || t.type === "container"
-  );
-
+  const themeBreakpointTokens = (tokens || []).filter((t) => t.type === "breakpoint");
   const seenWidths = new Set();
   const allBreakpoints = [];
 
-  // Sort theme tokens so "breakpoint" comes before "container" (Breakpoint / 640 preferred over Container / 640)
-  const sortedTheme = [...themeTokens].sort((a, b) => {
-    if (a.type === "breakpoint" && b.type !== "breakpoint") return -1;
-    if (b.type === "breakpoint" && a.type !== "breakpoint") return 1;
-    return (parseInt(a.value, 10) || 0) - (parseInt(b.value, 10) || 0);
-  });
+  for (const bp of DEFAULT_BREAKPOINTS) {
+    seenWidths.add(bp.width);
+    allBreakpoints.push({ ...bp });
+  }
 
-  for (const t of sortedTheme) {
+  for (const t of themeBreakpointTokens) {
     const px = parseInt(t.value, 10);
     if (!px || seenWidths.has(px)) continue;
     seenWidths.add(px);
-    const h = px <= 480 ? 844 : px <= 768 ? 1024 : 900;
-    const Icon = px <= 480 ? Smartphone : px <= 768 ? Tablet : px <= 1100 ? Laptop : Monitor;
+    const h = px <= 480 ? 844 : px <= 768 ? 1024 : px >= 1900 ? 1080 : 900;
+    const cW = inferContainerWidth(px, tokens);
+    const Icon = px <= 480 ? Smartphone : px <= 768 ? Tablet : px <= 1280 ? Laptop : Monitor;
     allBreakpoints.push({
       id: t.id || `bp-${px}`,
-      name: t.name,
+      name: (t.name || "").replace(/^Breakpoint\s*\/\s*/i, "") || `Breakpoint ${px}`,
       width: px,
       height: h,
-      desc: px <= 480 ? "Mobile" : px <= 768 ? "Tablet" : px <= 1100 ? "Laptop" : "Desktop",
+      containerWidth: cW,
+      desc: `${cW}px container`,
       icon: Icon,
     });
   }
 
-  // Include standard devices whose width isn't already covered by theme
-  for (const bp of DEFAULT_BREAKPOINTS) {
-    if (!seenWidths.has(bp.width)) {
-      seenWidths.add(bp.width);
-      allBreakpoints.push({
-        id: bp.id,
-        name: bp.name,
-        width: bp.width,
-        height: bp.height,
-        desc: bp.desc,
-        icon: bp.icon,
-      });
-    }
-  }
+  // Sort by width descending (Desktop 1920 -> Mobile 360)
+  allBreakpoints.sort((a, b) => b.width - a.width);
 
-  // Sort by width ascending
-  allBreakpoints.sort((a, b) => a.width - b.width);
+  const buildBreakpointTree = (virtualDoc, { name, width, height, containerWidth, x, y }) => {
+    const viewport = createNode(virtualDoc, "frame", { x, y, w: width, h: height }, null);
+    viewport.name = name;
+    viewport.minWidth = width;
+    viewport.layout = {
+      mode: "flex",
+      direction: "column",
+      wrap: false,
+      reverse: false,
+      gap: 0,
+      padding: { l: 0, r: 0, t: 0, b: 0, h: 0, v: 0 },
+      alignMain: "start",
+      alignCross: "center",
+    };
+    viewport.style = {
+      fill: { kind: "solid", color: "#FFFFFF" },
+      fills: [{ kind: "solid", color: "#FFFFFF" }],
+      radius: 0,
+      opacity: 1,
+      overflow: "hidden",
+    };
+    viewport.clipContent = true;
+    virtualDoc.nodes[viewport.id] = viewport;
 
-  const handleAddBreakpointFrame = (name, width, height) => {
-    const st = useEditorStore.getState();
-    const doc = st.doc;
-    const activePage = doc.pages.find((p) => p.id === st.activePageId);
+    const cW = Math.min(width, containerWidth || inferContainerWidth(width, tokens));
+    const offsetX = Math.max(0, Math.round((width - cW) / 2));
+    const container = createNode(virtualDoc, "frame", { x: x + offsetX, y, w: cW, h: height }, viewport.id);
+    container.name = "Container";
+    container.maxWidth = cW;
+    container.size = {
+      w: { kind: "fixed", px: cW },
+      h: { kind: "fill" },
+    };
+    container.layout = {
+      mode: "flex",
+      direction: "column",
+      wrap: false,
+      reverse: false,
+      gap: 24,
+      padding: { l: 0, r: 0, t: 0, b: 0, h: 0, v: 0 },
+      alignMain: "start",
+      alignCross: "stretch",
+    };
+    container.style = {
+      fill: null,
+      fills: [],
+      radius: 0,
+      opacity: 1,
+    };
+    container.clipContent = false;
+    virtualDoc.nodes[container.id] = container;
+
+    return {
+      entry: { viewport, container },
+      tokenSpecs: [
+        { type: "breakpoint", name: `Breakpoint / ${name}`, value: String(width) },
+        { type: "container", name: `Container / ${name}`, value: String(cW) },
+      ],
+    };
+  };
+
+  const getNextCanvasOrigin = (doc, activePageId) => {
+    const activePage = doc.pages.find((p) => p.id === activePageId);
     const rootChildIds = activePage?.rootNodeIds || [];
     let rootFrames = rootChildIds
       .map((id) => doc.nodes[id])
@@ -2261,13 +2313,11 @@ function ToolButtons() {
     let newY = 100;
 
     if (rootFrames.length > 0) {
-      // Safely extract valid numeric top coordinates
       const validYs = rootFrames
         .map((f) => Number(f.position?.y ?? f.y ?? 0))
         .filter((y) => Number.isFinite(y));
       const topY = validYs.length > 0 ? Math.min(...validYs) : 100;
 
-      // Safely calculate right edges
       const rightEdges = rootFrames
         .map((f) => {
           const rawX = Number(f.position?.x ?? f.x ?? 0);
@@ -2285,32 +2335,64 @@ function ToolButtons() {
         .filter((edge) => Number.isFinite(edge));
 
       const maxRight = rightEdges.length > 0 ? Math.max(...rightEdges) : 100;
-      const defaultGap = 80;
-      newX = maxRight + defaultGap;
+      newX = maxRight + 80;
       newY = topY;
     }
 
-    const rect = {
-      x: newX,
-      y: newY,
-      w: width,
-      h: height,
-    };
+    return { x: newX, y: newY };
+  };
 
-    const node = createNode(doc, "frame", rect, null);
-    node.name = name;
-    node.style = {
-      fill: { kind: "solid", color: "#FFFFFF" },
-      fills: [{ kind: "solid", color: "#FFFFFF" }],
-      radius: 0,
-      opacity: 1,
-      overflow: "hidden",
-    };
-    node.clipContent = true;
+  const handleAddBreakpointFrame = (bp) => {
+    const st = useEditorStore.getState();
+    const doc = st.doc;
+    const { x, y } = getNextCanvasOrigin(doc, st.activePageId);
+    const virtualDoc = { ...doc, nodes: { ...doc.nodes } };
+    const cW = bp.containerWidth || inferContainerWidth(bp.width, tokens);
 
-    st.addNode(node);
-    st.setSelection([node.id]);
-    st.showToast?.({ message: `Added ${name} frame (${width} × ${height}px)` });
+    const { entry, tokenSpecs } = buildBreakpointTree(virtualDoc, {
+      name: bp.name,
+      width: bp.width,
+      height: bp.height,
+      containerWidth: cW,
+      x,
+      y,
+    });
+
+    st.addBreakpointFrames([entry], tokenSpecs);
+    st.showToast?.({ message: `Added ${bp.name} (${bp.width} × ${bp.height}px) with ${cW}px Container & Breakpoint token` });
+    setBreakpointsOpen(false);
+  };
+
+  const handleAddResponsiveSet = () => {
+    const st = useEditorStore.getState();
+    const doc = st.doc;
+    const startOrigin = getNextCanvasOrigin(doc, st.activePageId);
+    const virtualDoc = { ...doc, nodes: { ...doc.nodes } };
+    const presets = [
+      DEFAULT_BREAKPOINTS[0], // Desktop 1920 -> 1440 container
+      DEFAULT_BREAKPOINTS[3], // Tablet 768 -> 640 container
+      DEFAULT_BREAKPOINTS[4], // Mobile 390 -> 358 container
+    ];
+
+    let cursorX = startOrigin.x;
+    const entries = [];
+    const allTokenSpecs = [];
+    for (const bp of presets) {
+      const { entry, tokenSpecs } = buildBreakpointTree(virtualDoc, {
+        name: bp.name,
+        width: bp.width,
+        height: bp.height,
+        containerWidth: bp.containerWidth,
+        x: cursorX,
+        y: startOrigin.y,
+      });
+      entries.push(entry);
+      allTokenSpecs.push(...tokenSpecs);
+      cursorX += bp.width + 80;
+    }
+
+    st.addBreakpointFrames(entries, allTokenSpecs);
+    st.showToast?.({ message: "Added Responsive Breakpoints (Desktop 1920, Tablet 768, Mobile 390) with Containers & Tokens" });
     setBreakpointsOpen(false);
   };
 
@@ -2422,27 +2504,46 @@ function ToolButtons() {
                       <button
                         key={bp.id}
                         type="button"
-                        onClick={() => handleAddBreakpointFrame(bp.name, bp.width, bp.height)}
-                        className="flex items-center justify-between p-2 rounded-xl border border-[var(--line)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] transition-all cursor-pointer group text-left"
+                        onClick={() => handleAddBreakpointFrame(bp)}
+                        className="w-full flex items-center justify-between gap-2 p-2 rounded-xl border border-[var(--line)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] transition-all cursor-pointer group text-left"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-7 h-7 rounded-lg bg-[var(--surface-hover)] group-hover:bg-[var(--accent)]/10 group-hover:text-[var(--accent)] text-[var(--text-2)] flex items-center justify-center shrink-0 transition-colors">
                             <Icon size={14} />
                           </div>
-                          <div className="truncate">
+                          <div className="min-w-0">
                             <div className="text-xs font-medium text-[var(--text-1)] truncate">{bp.name}</div>
-                            <div className="text-[10px] text-[var(--text-2)]">
+                            <div className="text-[10px] text-[var(--text-2)] truncate">
                               {bp.width} × {bp.height} px{bp.desc ? ` • ${bp.desc}` : ""}
                             </div>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--text-1)] shrink-0">
+                        <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--text-1)] tabular-nums shrink-0">
                           {bp.width}px
                         </span>
                       </button>
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Quick Responsive Set */}
+              <div className="pt-2 border-t border-[var(--line)] shrink-0">
+                <button
+                  type="button"
+                  onClick={handleAddResponsiveSet}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] hover:border-[var(--accent)] hover:bg-[var(--surface-hover)] transition-all cursor-pointer text-left"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-[var(--text-1)]">Create Responsive Set</div>
+                    <div className="text-[10px] text-[var(--text-2)] truncate">
+                      Desktop 1920 + Tablet 768 + Mobile 390 + Tokens
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono font-semibold text-[var(--accent)] shrink-0">
+                    +3
+                  </span>
+                </button>
               </div>
             </div>,
             document.body

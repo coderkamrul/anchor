@@ -66,6 +66,7 @@ import {
 import {
   applyCanvasPayloadToDoc,
   buildCanvasContext,
+  buildDetailedInspectContext,
   parseAiCanvasArtifacts,
   preloadCanvasImageDimensions,
   svgMarkupDimensions,
@@ -886,16 +887,20 @@ async function sendAiPrompt(
 
     let res = null;
     let data = null;
-    let streamedThinking = "";
+    let cumulativeThinking = "";
     let streamedRawContent = "";
     let thinkingStartedAt = null;
     let thinkingEndedAt = null;
+    let loopMessages = apiMessages;
+    let loopContext = canvasContext;
+    const accumulatedInspected = [];
+    const seenInspectedIds = new Set();
 
     const extractLiveVisibleProse = (raw) => {
       const cleaned = String(raw || "")
-        .replace(/```(?:json-canvas|canvas-json|json|jsonc|svg|html|htm|css|scss|jsx|tsx)?[\s\S]*?(?:```|$)/gi, "")
+        .replace(/```(?:json-canvas|canvas-json|json-inspect|inspect-canvas|inspect|json|jsonc|svg|html|htm|css|scss|jsx|tsx)?[\s\S]*?(?:```|$)/gi, "")
         .replace(/<svg[\s\S]*?(?:<\/svg>|$)/gi, "")
-        .replace(/\{[\s\S]*"(?:operations|ops|actions|changes|edits|summary|nodes)"[\s\S]*$/i, "")
+        .replace(/\{[\s\S]*"(?:operations|ops|actions|changes|edits|summary|nodes|nodeIds)"[\s\S]*$/i, "")
         .trim();
       return cleaned;
     };
@@ -1001,106 +1006,169 @@ async function sendAiPrompt(
     };
 
     try {
-      res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        ...(controller ? { signal: controller.signal } : {}),
-        body: JSON.stringify({
-          provider: selectedModel.provider,
-          apiModelId: selectedModel.apiModelId,
-          baseUrl: selectedModel.baseUrl,
-          keys: selectedModel.activeKeys.map((k) => ({
-            id: k.id,
-            key: k.key,
-            label: k.label,
-          })),
-          messages: apiMessages,
-          attachments: preparedAttachments,
-          canvasContext,
-          needsTitle,
-          stream: true,
-        }),
-      });
+      for (let round = 0; round < 3; round += 1) {
+        res = null;
+        data = null;
+        streamedRawContent = "";
+        let roundThinking = "";
 
-      if (activeRequestId !== reqId) return;
-      resetIdleTimer();
+        res = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          ...(controller ? { signal: controller.signal } : {}),
+          body: JSON.stringify({
+            provider: selectedModel.provider,
+            apiModelId: selectedModel.apiModelId,
+            baseUrl: selectedModel.baseUrl,
+            keys: selectedModel.activeKeys.map((k) => ({
+              id: k.id,
+              key: k.key,
+              label: k.label,
+            })),
+            messages: loopMessages,
+            attachments: round === 0 ? preparedAttachments : [],
+            canvasContext: loopContext,
+            needsTitle: round === 0 ? needsTitle : false,
+            stream: true,
+          }),
+        });
 
-      const contentType = res.headers.get("content-type") || "";
-      if (contentType.includes("text/event-stream") && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let sseBuffer = "";
+        if (activeRequestId !== reqId) return;
+        resetIdleTimer();
 
-        const handleSseLine = (line) => {
-          if (activeRequestId !== reqId) return;
-          const trimmedLine = line.trim();
-          if (!trimmedLine.startsWith("data:")) return;
-          const payloadStr = trimmedLine.slice(5).trim();
-          if (!payloadStr || payloadStr === "[DONE]") return;
-          let evt = null;
-          try {
-            evt = JSON.parse(payloadStr);
-          } catch {
-            return;
-          }
-          if (!evt || typeof evt !== "object") return;
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("text/event-stream") && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = "";
 
-          if (evt.type === "stage" && evt.stage) {
-            updateShared({ busyStage: evt.stage });
-          } else if (evt.type === "thinking" && evt.delta) {
-            if (!thinkingStartedAt) thinkingStartedAt = Date.now();
-            streamedThinking += evt.delta;
-            updateShared({
-              busyThinking: streamedThinking,
-              busyThinkingStartedAt: thinkingStartedAt,
-              busyStage: "Thinking…",
-            });
-          } else if (evt.type === "content" && evt.delta) {
-            if (thinkingStartedAt && !thinkingEndedAt) {
-              thinkingEndedAt = Date.now();
+          const handleSseLine = (line) => {
+            if (activeRequestId !== reqId) return;
+            const trimmedLine = line.trim();
+            if (!trimmedLine.startsWith("data:")) return;
+            const payloadStr = trimmedLine.slice(5).trim();
+            if (!payloadStr || payloadStr === "[DONE]") return;
+            let evt = null;
+            try {
+              evt = JSON.parse(payloadStr);
+            } catch {
+              return;
             }
-            streamedRawContent += evt.delta;
-            const visibleProse = extractLiveVisibleProse(streamedRawContent);
-            const actionCount = (streamedRawContent.match(/"action"\s*:/g) || []).length;
-            const layerCount = (streamedRawContent.match(/"type"\s*:\s*"(?:frame|rect|ellipse|text|image|svg|shader|group|path)"/g) || []).length;
-            updateShared({
-              ...(thinkingEndedAt ? { busyThinkingEndedAt: thinkingEndedAt } : {}),
-              busyStreamText: visibleProse,
-              busyActionCount: actionCount,
-              busyLayerCount: layerCount,
-              busyStage:
-                actionCount > 0
-                  ? `Drafting ${actionCount} op${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` · ${layerCount} layers` : ""}…`
-                  : "Writing response…",
-            });
-          } else if (evt.type === "done" || evt.type === "error") {
-            data = evt;
-          }
-        };
+            if (!evt || typeof evt !== "object") return;
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (activeRequestId !== reqId) break;
-          resetIdleTimer();
-          sseBuffer += decoder.decode(value, { stream: true });
-          let nl = sseBuffer.indexOf("\n");
-          while (nl !== -1) {
-            const line = sseBuffer.slice(0, nl);
-            sseBuffer = sseBuffer.slice(nl + 1);
-            handleSseLine(line);
-            nl = sseBuffer.indexOf("\n");
+            if (evt.type === "stage" && evt.stage) {
+              updateShared({ busyStage: evt.stage });
+            } else if (evt.type === "thinking" && evt.delta) {
+              if (!thinkingStartedAt) thinkingStartedAt = Date.now();
+              roundThinking += evt.delta;
+              const combined = cumulativeThinking
+                ? `${cumulativeThinking}\n\n${roundThinking}`
+                : roundThinking;
+              updateShared({
+                busyThinking: combined,
+                busyThinkingStartedAt: thinkingStartedAt,
+                busyStage: "Thinking…",
+              });
+            } else if (evt.type === "content" && evt.delta) {
+              if (thinkingStartedAt && !thinkingEndedAt) {
+                thinkingEndedAt = Date.now();
+              }
+              streamedRawContent += evt.delta;
+              const visibleProse = extractLiveVisibleProse(streamedRawContent);
+              const actionCount = (streamedRawContent.match(/"action"\s*:/g) || []).length;
+              const layerCount = (
+                streamedRawContent.match(/"type"\s*:\s*"(?:frame|rect|ellipse|text|image|svg|shader|group|path)"/g) || []
+              ).length;
+              updateShared({
+                ...(thinkingEndedAt ? { busyThinkingEndedAt: thinkingEndedAt } : {}),
+                busyStreamText: visibleProse,
+                busyActionCount: actionCount,
+                busyLayerCount: layerCount,
+                busyStage:
+                  actionCount > 0
+                    ? `Drafting ${actionCount} op${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` · ${layerCount} layers` : ""}…`
+                    : "Writing response…",
+              });
+            } else if (evt.type === "done" || evt.type === "error") {
+              data = evt;
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (activeRequestId !== reqId) break;
+            resetIdleTimer();
+            sseBuffer += decoder.decode(value, { stream: true });
+            let nl = sseBuffer.indexOf("\n");
+            while (nl !== -1) {
+              const line = sseBuffer.slice(0, nl);
+              sseBuffer = sseBuffer.slice(nl + 1);
+              handleSseLine(line);
+              nl = sseBuffer.indexOf("\n");
+            }
+          }
+          if (sseBuffer.trim()) handleSseLine(sseBuffer);
+        } else {
+          data = await res.json().catch(() => null);
+        }
+
+        const mergedThinking = String(data?.thinking || roundThinking || "").trim();
+        if (mergedThinking) {
+          cumulativeThinking = cumulativeThinking
+            ? `${cumulativeThinking}\n\n${mergedThinking}`
+            : mergedThinking;
+        }
+
+        if (res?.ok && data?.ok && round < 2) {
+          const check = parseAiCanvasArtifacts(data.reply);
+          const hasMutatingOps = Boolean(
+            check.canvasPayload || check.svgMarkups?.length > 0 || check.htmlMarkup,
+          );
+          if (!hasMutatingOps && check.inspectRequest) {
+            const { nodeIds = [], pageIds = [], reason = "" } = check.inspectRequest;
+            const labelList = [...nodeIds, ...pageIds].slice(0, 3).join(", ") || "other frames";
+            updateShared({
+              busyStage: `Inspecting canvas (${labelList})…`,
+              busyStreamText: "",
+              busyActionCount: 0,
+              busyLayerCount: 0,
+              busyThinking: `${cumulativeThinking}${cumulativeThinking ? "\n\n" : ""}[Inspecting ${labelList}${reason ? `: ${reason}` : ""}]`,
+            });
+            const latestSt = useEditorStore.getState();
+            const fetched = buildDetailedInspectContext(latestSt, nodeIds, pageIds);
+            for (const item of fetched) {
+              if (item?.id && !seenInspectedIds.has(item.id)) {
+                seenInspectedIds.add(item.id);
+                accumulatedInspected.push(item);
+              }
+            }
+            loopContext = {
+              ...(canvasContext || {}),
+              inspectedNodes: accumulatedInspected,
+            };
+            loopMessages = [
+              ...loopMessages,
+              { role: "assistant", text: data.reply },
+              {
+                role: "user",
+                text: `[Canvas inspection complete for ${labelList}: full layer trees, styles, typography, and assets are now in canvasContext.inspectedNodes (${fetched.length} frame(s)). Now execute the complete requested design changes directly inside a json-canvas block.]`,
+              },
+            ];
+            thinkingEndedAt = null;
+            resetIdleTimer();
+            continue;
           }
         }
-        if (sseBuffer.trim()) handleSseLine(sseBuffer);
-      } else {
-        data = await res.json().catch(() => null);
+        break;
       }
     } finally {
       if (idleTimer) clearTimeout(idleTimer);
       if (maxTotalTimeout) clearTimeout(maxTotalTimeout);
       if (activeAbortController === controller) activeAbortController = null;
     }
+
+    const streamedThinking = cumulativeThinking;
 
     if (stoppedRequestId === reqId) return;
     if (activeRequestId !== reqId) return;

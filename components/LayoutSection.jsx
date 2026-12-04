@@ -8,6 +8,35 @@ import { parseGridTracks, serializeGridTracks, defaultGrid } from "@/lib/grid";
 import { useEditorStore } from "@/lib/store";
 import { parseBoxEdges } from "@/lib/snapshot-import";
 
+function isSpacingToken(t) {
+  if (!t) return false;
+  if (t.type) return t.type === "spacing" || t.type === "space";
+  const name = (t.name || "").toLowerCase();
+  if (name.includes("letterspacing") || name.includes("letter-spacing") || name.includes("tracking")) return false;
+  return name.includes("spacing") || name.startsWith("space");
+}
+
+function parseSpacingNumber(val) {
+  if (typeof val === "number") return Number.isFinite(val) ? val : NaN;
+  if (typeof val === "string") {
+    const n = parseFloat(val.trim());
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return NaN;
+}
+
+function formatSpacingLabel(val) {
+  if (val == null || val === "") return "";
+  const s = String(val).trim();
+  if (/^-?\d+(?:\.\d+)?(?:px|rem|em|%)$/i.test(s)) return s;
+  return `${s}px`;
+}
+
+function spacingSelectValue(tok) {
+  const n = parseSpacingNumber(tok?.value);
+  return Number.isFinite(n) ? n : (tok?.value ?? tok?.name);
+}
+
 function FlexibleSizeInput({ sizing, onChange, tokens, inputClassName }) {
   const getInitialStr = () => {
     if (!sizing) return "100";
@@ -734,9 +763,7 @@ export default function LayoutSection({
   const layout = node?.layout ?? {};
   const style = node?.style ?? {};
 
-  const spacingTokens = (tokens || []).filter(
-    (t) => t.type === "spacing" || t.name?.toLowerCase().includes("spacing")
-  );
+  const spacingTokens = (tokens || []).filter(isSpacingToken);
 
   // Keyboard shortcuts: Shift + A (Add flex) & Alt + C (Clip content)
   useEffect(() => {
@@ -822,10 +849,9 @@ export default function LayoutSection({
 
   const patchPadding = (side, val) => {
     let resolved = val;
-    if (typeof val === "number") {
-      resolved = Math.max(0, Math.round(val));
-    } else if (typeof val === "string" && !isNaN(Number(val))) {
-      resolved = Math.max(0, Math.round(Number(val)));
+    const parsedNum = parseSpacingNumber(val);
+    if (Number.isFinite(parsedNum)) {
+      resolved = Math.max(0, Math.round(parsedNum));
     }
     if (!individualPadding) {
       if (side === "h" || side === "l" || side === "r") {
@@ -900,9 +926,9 @@ export default function LayoutSection({
         }}
         className={`absolute ${
           isAlignRight ? "right-0" : "left-0"
-        } top-full mt-1.5 w-44 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 select-none max-h-56 overflow-y-auto`}
+        } top-full mt-1.5 w-48 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 select-none max-h-60 overflow-y-auto no-scrollbar`}
       >
-        <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider flex items-center justify-between">
+        <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider flex items-center justify-between gap-2">
           <span>{title}</span>
           {query && (
             <span className={`text-[9px] font-mono ${hasAnyMatch ? "text-[var(--accent)] font-semibold" : "text-[var(--text-2)]"}`}>
@@ -915,29 +941,34 @@ export default function LayoutSection({
             <div className="px-3 py-0.5 text-[9px] font-bold text-[var(--text-2)] uppercase tracking-wider opacity-60">
               Theme Spacing
             </div>
-            {tokensToShow.map((tok) => {
-              const tokVal = Number(tok.value) || 0;
-              const isSelected = numVal === tokVal || currentVal === tok.name;
+            {tokensToShow.map((tok, idx) => {
+              const tokVal = parseSpacingNumber(tok.value);
+              const isSelected =
+                (Number.isFinite(tokVal) && Number.isFinite(numVal) && numVal === tokVal) ||
+                currentVal === tok.name;
+              const nextVal = spacingSelectValue(tok);
               return (
                 <button
-                  key={tok.id || tok.name}
+                  key={tok.id || `${tok.name}-${idx}`}
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleSelectPadding(tok.value ?? tok.name);
+                    handleSelectPadding(nextVal);
                   }}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleSelectPadding(tok.value ?? tok.name);
+                    handleSelectPadding(nextVal);
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <span className="font-mono text-xs">{tok.name}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--text-2)]">{tok.value}px</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
+                  <span className="font-mono text-xs truncate">{tok.name}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] text-[var(--text-2)] tabular-nums">
+                      {formatSpacingLabel(tok.value)}
+                    </span>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
                   </div>
                 </button>
               );
@@ -1019,10 +1050,9 @@ export default function LayoutSection({
 
   const patchMargin = (side, val) => {
     let resolved = val;
-    if (typeof val === "number") {
-      resolved = Math.max(0, Math.round(val));
-    } else if (typeof val === "string" && !isNaN(Number(val))) {
-      resolved = Math.max(0, Math.round(Number(val)));
+    const parsedNum = parseSpacingNumber(val);
+    if (Number.isFinite(parsedNum)) {
+      resolved = Math.max(0, Math.round(parsedNum));
     }
     let nextMar;
     if (!individualMargin) {
@@ -1129,9 +1159,9 @@ export default function LayoutSection({
         }}
         className={`absolute ${
           isAlignRight ? "right-0" : "left-0"
-        } top-full mt-1.5 w-44 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 select-none max-h-56 overflow-y-auto`}
+        } top-full mt-1.5 w-48 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 select-none max-h-60 overflow-y-auto no-scrollbar`}
       >
-        <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider flex items-center justify-between">
+        <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider flex items-center justify-between gap-2">
           <span className="text-[#F97316] font-medium">{title}</span>
           {query && (
             <span className={`text-[9px] font-mono ${hasAnyMatch ? "text-[#F97316] font-semibold" : "text-[var(--text-2)]"}`}>
@@ -1144,29 +1174,34 @@ export default function LayoutSection({
             <div className="px-3 py-0.5 text-[9px] font-bold text-[var(--text-2)] uppercase tracking-wider opacity-60">
               Theme Spacing
             </div>
-            {tokensToShow.map((tok) => {
-              const tokVal = Number(tok.value) || 0;
-              const isSelected = numVal === tokVal || currentVal === tok.name;
+            {tokensToShow.map((tok, idx) => {
+              const tokVal = parseSpacingNumber(tok.value);
+              const isSelected =
+                (Number.isFinite(tokVal) && Number.isFinite(numVal) && numVal === tokVal) ||
+                currentVal === tok.name;
+              const nextVal = spacingSelectValue(tok);
               return (
                 <button
-                  key={tok.id || tok.name}
+                  key={tok.id || `${tok.name}-${idx}`}
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleSelectMargin(tok.value ?? tok.name);
+                    handleSelectMargin(nextVal);
                   }}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleSelectMargin(tok.value ?? tok.name);
+                    handleSelectMargin(nextVal);
                   }}
-                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <span className="font-mono text-xs">{tok.name}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--text-2)]">{tok.value}px</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#F97316]" />}
+                  <span className="font-mono text-xs truncate">{tok.name}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[11px] text-[var(--text-2)] tabular-nums">
+                      {formatSpacingLabel(tok.value)}
+                    </span>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#F97316] shrink-0" />}
                   </div>
                 </button>
               );
@@ -2323,44 +2358,60 @@ export default function LayoutSection({
                       {gapMenuOpen && (
                         <div
                           onMouseDown={(e) => e.preventDefault()}
-                          className="absolute right-0 top-full mt-1.5 w-36 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100"
+                          className="absolute right-0 top-full mt-1.5 w-48 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 max-h-60 overflow-y-auto no-scrollbar"
                         >
                           <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider">
                             {isColumn ? "Row gap" : "Column gap"}
                           </div>
-                          {spacingTokens.length > 0 ? (
-                            spacingTokens.map((tok) => (
-                              <button
-                                key={tok.id || tok.name}
-                                type="button"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => {
-                                  patchNodeLayout(node.id, { gap: tok.value ?? tok.name });
-                                  setGapMenuOpen(false);
-                                }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
-                              >
-                                <span className="font-mono text-xs">{tok.name}</span>
-                                <span className="text-[11px] text-[var(--text-2)]">{tok.value}px</span>
-                              </button>
-                            ))
-                          ) : (
-                            [0, 4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
-                              <button
-                                key={v}
-                                type="button"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => {
-                                  patchNodeLayout(node.id, { gap: v });
-                                  setGapMenuOpen(false);
-                                }}
-                                className="w-full text-left px-3 py-1 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
-                              >
-                                <span>{v}px</span>
-                                {Number(layout.gap) === v && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
-                              </button>
-                            ))
+                          {spacingTokens.length > 0 && (
+                            <>
+                              <div className="px-3 py-0.5 text-[9px] font-bold text-[var(--text-2)] uppercase tracking-wider opacity-60">
+                                Theme Spacing
+                              </div>
+                              {spacingTokens.map((tok, idx) => {
+                                const tokVal = parseSpacingNumber(tok.value);
+                                const currentGapNum = parseSpacingNumber(layout.gap);
+                                const isSelected =
+                                  Number.isFinite(tokVal) && Number.isFinite(currentGapNum) && currentGapNum === tokVal;
+                                return (
+                                  <button
+                                    key={tok.id || `${tok.name}-${idx}`}
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      patchNodeLayout(node.id, { gap: spacingSelectValue(tok) });
+                                      setGapMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
+                                  >
+                                    <span className="font-mono text-xs truncate">{tok.name}</span>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className="text-[11px] text-[var(--text-2)] tabular-nums">
+                                        {formatSpacingLabel(tok.value)}
+                                      </span>
+                                      {isSelected && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                              <div className="my-1 border-t border-[var(--line)]" />
+                            </>
                           )}
+                          {[0, 4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                patchNodeLayout(node.id, { gap: v });
+                                setGapMenuOpen(false);
+                              }}
+                              className="w-full text-left px-3 py-1 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="tabular-nums">{v}px</span>
+                              {parseSpacingNumber(layout.gap) === v && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -2510,44 +2561,60 @@ export default function LayoutSection({
                           {crossGapMenuOpen && (
                             <div
                               onMouseDown={(e) => e.preventDefault()}
-                              className="absolute right-0 top-full mt-1.5 w-36 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100"
+                              className="absolute right-0 top-full mt-1.5 w-48 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] shadow-lg py-1 z-50 text-xs animate-in fade-in duration-100 max-h-60 overflow-y-auto no-scrollbar"
                             >
                               <div className="px-3 py-1 text-[10px] font-semibold text-[var(--text-2)] uppercase tracking-wider">
                                 Cross gap ({isColumn ? "Column" : "Row"})
                               </div>
-                              {spacingTokens.length > 0 ? (
-                                spacingTokens.map((tok) => (
-                                  <button
-                                    key={tok.id || tok.name}
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
-                                      patchNodeLayout(node.id, { crossGap: tok.value ?? tok.name });
-                                      setCrossGapMenuOpen(false);
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
-                                  >
-                                    <span className="font-mono text-xs">{tok.name}</span>
-                                    <span className="text-[11px] text-[var(--text-2)]">{tok.value}px</span>
-                                  </button>
-                                ))
-                              ) : (
-                                [0, 4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
-                                  <button
-                                    key={v}
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
-                                      patchNodeLayout(node.id, { crossGap: v });
-                                      setCrossGapMenuOpen(false);
-                                    }}
-                                    className="w-full text-left px-3 py-1 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between cursor-pointer"
-                                  >
-                                    <span>{v}px</span>
-                                    {Number(layout.crossGap) === v && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
-                                  </button>
-                                ))
+                              {spacingTokens.length > 0 && (
+                                <>
+                                  <div className="px-3 py-0.5 text-[9px] font-bold text-[var(--text-2)] uppercase tracking-wider opacity-60">
+                                    Theme Spacing
+                                  </div>
+                                  {spacingTokens.map((tok, idx) => {
+                                    const tokVal = parseSpacingNumber(tok.value);
+                                    const currentGapNum = parseSpacingNumber(layout.crossGap);
+                                    const isSelected =
+                                      Number.isFinite(tokVal) && Number.isFinite(currentGapNum) && currentGapNum === tokVal;
+                                    return (
+                                      <button
+                                        key={tok.id || `${tok.name}-${idx}`}
+                                        type="button"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                          patchNodeLayout(node.id, { crossGap: spacingSelectValue(tok) });
+                                          setCrossGapMenuOpen(false);
+                                        }}
+                                        className="w-full text-left px-3 py-1.5 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
+                                      >
+                                        <span className="font-mono text-xs truncate">{tok.name}</span>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <span className="text-[11px] text-[var(--text-2)] tabular-nums">
+                                            {formatSpacingLabel(tok.value)}
+                                          </span>
+                                          {isSelected && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                  <div className="my-1 border-t border-[var(--line)]" />
+                                </>
                               )}
+                              {[0, 4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
+                                <button
+                                  key={v}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    patchNodeLayout(node.id, { crossGap: v });
+                                    setCrossGapMenuOpen(false);
+                                  }}
+                                  className="w-full text-left px-3 py-1 hover:bg-[var(--surface-hover)] text-[var(--text-1)] flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                  <span className="tabular-nums">{v}px</span>
+                                  {parseSpacingNumber(layout.crossGap) === v && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                                </button>
+                              ))}
                             </div>
                           )}
                         </div>

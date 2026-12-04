@@ -3245,11 +3245,15 @@ function RadiusSection({ node, tokens, patchStyle }) {
   // Theme radius tokens
   const themeRadiusTokens = (tokens || [])
     .filter((t) => t.type === "radius")
-    .map((t) => ({
-      name: (t.name || "").replace(/^radius[-\/\s]?/i, "") || t.name,
-      value: typeof t.value === "number" ? t.value : parseInt(t.value, 10) || 0,
-      tokenId: t.id,
-    }));
+    .map((t, idx) => {
+      const n = typeof t.value === "number" ? t.value : parseFloat(String(t.value ?? ""));
+      const cleanName = (t.name || "").replace(/^radius[-\/\s]?/i, "") || t.name || `radius-${idx + 1}`;
+      return {
+        name: cleanName,
+        value: Number.isFinite(n) ? n : 0,
+        tokenId: t.id || `${cleanName}-${idx}`,
+      };
+    });
 
   const radiusOptions =
     themeRadiusTokens.length > 0
@@ -3341,7 +3345,7 @@ function RadiusSection({ node, tokens, patchStyle }) {
               const openUp = typeof window !== "undefined" && r && (window.innerHeight - r.bottom < 200) && (r.top > 200);
               return (
                 <div
-                  className={`absolute right-0 z-50 w-44 rounded-xl border border-[var(--line)] bg-[var(--surface-content)] py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-100 font-sans ${
+                  className={`absolute right-0 z-50 w-48 max-h-60 overflow-y-auto no-scrollbar rounded-xl border border-[var(--line)] bg-[var(--surface-content)] py-1.5 shadow-2xl animate-in fade-in zoom-in-95 duration-100 font-sans ${
                     openUp ? "bottom-full mb-1.5" : "top-full mt-1.5"
                   }`}
                   onClick={(e) => e.stopPropagation()}
@@ -3352,23 +3356,24 @@ function RadiusSection({ node, tokens, patchStyle }) {
                       setRadius(9999);
                       setMenuOpen(false);
                     }}
-                    className="flex w-full items-center px-3 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                   >
                     <span className="font-normal">Full</span>
+                    <span className="text-[var(--text-2)] tabular-nums shrink-0">9999</span>
                   </button>
                   <div className="my-1 border-t border-[var(--line)]" />
-                  {radiusOptions.map((item) => (
+                  {radiusOptions.map((item, idx) => (
                     <button
-                      key={item.name}
+                      key={item.tokenId || `${item.name}-${idx}`}
                       type="button"
                       onClick={() => {
                         setRadius(item.value);
                         setMenuOpen(false);
                       }}
-                      className="flex w-full items-center justify-between px-3 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                     >
-                      <span className="font-normal">{item.name}</span>
-                      <span className="text-[var(--text-2)]">{item.value}</span>
+                      <span className="font-normal truncate">{item.name}</span>
+                      <span className="text-[var(--text-2)] tabular-nums shrink-0">{item.value}</span>
                     </button>
                   ))}
                 </div>
@@ -3509,14 +3514,20 @@ function BlendingSection({ node, tokens, patchStyle }) {
 
   const docOpacityTokens = (tokens || [])
     .filter((t) => t.type === "opacity")
-    .map((t) => ({
-      name: (t.name || "").replace(/^opacity[-\/]?/i, "") || t.name,
-      value:
-        typeof t.value === "number"
-          ? Math.round(t.value <= 1 ? t.value * 100 : t.value)
-          : parseInt(t.value, 10) || 100,
-      id: t.id,
-    }));
+    .map((t, idx) => {
+      const rawStr = String(t.value ?? "").trim();
+      const num = parseFloat(rawStr);
+      let pct = 100;
+      if (Number.isFinite(num)) {
+        pct = rawStr.endsWith("%") ? Math.round(num) : Math.round(num <= 1 ? num * 100 : num);
+      }
+      const cleanName = (t.name || "").replace(/^opacity[-\/\s]?/i, "") || t.name || `Opacity ${idx + 1}`;
+      return {
+        name: cleanName,
+        value: Math.max(0, Math.min(100, pct)),
+        id: t.id || `${cleanName}-${idx}`,
+      };
+    });
 
   const opacityTokens =
     docOpacityTokens.length > 0
@@ -3604,19 +3615,19 @@ function BlendingSection({ node, tokens, patchStyle }) {
 
             {/* Opacity Presets Dropdown */}
             {opacityOpen && (
-              <div className="absolute left-0 top-full z-50 mt-1.5 w-[140px] rounded-xl border border-[var(--line)] bg-[var(--surface-content)] p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100 font-sans">
-                {opacityTokens.map((t) => (
+              <div className="absolute left-0 top-full z-50 mt-1.5 w-44 max-h-56 overflow-y-auto no-scrollbar rounded-xl border border-[var(--line)] bg-[var(--surface-content)] p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100 font-sans">
+                {opacityTokens.map((t, idx) => (
                   <button
-                    key={t.name || t.id}
+                    key={t.id || `${t.name}-${idx}`}
                     type="button"
                     onClick={() => {
                       patchStyle({ opacity: t.value / 100 });
                       setOpacityOpen(false);
                     }}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                   >
-                    <span className="font-normal">{t.name}</span>
-                    <span className="text-[var(--text-2)]">{t.value}%</span>
+                    <span className="font-normal truncate">{t.name}</span>
+                    <span className="text-[var(--text-2)] tabular-nums shrink-0">{t.value}%</span>
                   </button>
                 ))}
               </div>
@@ -3670,38 +3681,212 @@ function BlendingSection({ node, tokens, patchStyle }) {
 // Export + Copy-as (M3)
 // ---------------------------------------------------------------------------
 
+const proxiedDataUrlCache = new Map();
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function fetchAsDataUrl(rawUrl) {
+  if (!rawUrl || rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) return rawUrl;
+  if (proxiedDataUrlCache.has(rawUrl)) return proxiedDataUrlCache.get(rawUrl);
+
+  const loadPromise = (async () => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const isSameOrigin = rawUrl.startsWith("/") || (origin && rawUrl.startsWith(origin));
+    const targetUrl = isSameOrigin
+      ? rawUrl
+      : `/api/proxy-image?url=${encodeURIComponent(rawUrl)}`;
+    try {
+      const res = await fetch(targetUrl);
+      if (!res.ok) return rawUrl;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return rawUrl;
+      return await blobToDataUrl(blob);
+    } catch {
+      return rawUrl;
+    }
+  })();
+
+  proxiedDataUrlCache.set(rawUrl, loadPromise);
+  const resolved = await loadPromise;
+  proxiedDataUrlCache.set(rawUrl, resolved);
+  return resolved;
+}
+
+/**
+ * Create an isolated offscreen clone of `el` at natural 1:1 origin (no canvas
+ * pan/zoom transform, no negative `left`/`top`/`insetInlineStart` frame offset)
+ * with external images & WebGL shader canvases inlined so html-to-image never
+ * drops CORS images or clips negative-coordinate artboards.
+ */
+async function createIsolatedExportClone(el, targetW, targetH, bgColor) {
+  const host = document.createElement("div");
+  host.style.cssText = [
+    "position: fixed",
+    "left: 0px",
+    "top: 0px",
+    `width: ${Math.max(1, targetW)}px`,
+    `height: ${Math.max(1, targetH)}px`,
+    "overflow: hidden",
+    "opacity: 0.001",
+    "pointer-events: none",
+    "z-index: -1",
+    "margin: 0",
+    "padding: 0",
+  ].join("; ");
+
+  const clone = el.cloneNode(true);
+
+  // Preserve WebGL/2D <canvas> frames (e.g. shader nodes) as <img> bitmaps
+  const srcCanvases = Array.from(el.querySelectorAll("canvas"));
+  const cloneCanvases = Array.from(clone.querySelectorAll("canvas"));
+  srcCanvases.forEach((srcCanvas, idx) => {
+    const dstCanvas = cloneCanvases[idx];
+    if (!dstCanvas || !dstCanvas.parentNode) return;
+    try {
+      const dataUrl = srcCanvas.toDataURL("image/png");
+      if (dataUrl && dataUrl !== "data:,") {
+        const snapshotImg = document.createElement("img");
+        snapshotImg.src = dataUrl;
+        snapshotImg.style.cssText = dstCanvas.style.cssText || "width:100%;height:100%;display:block;object-fit:cover;";
+        snapshotImg.className = dstCanvas.className;
+        dstCanvas.parentNode.replaceChild(snapshotImg, dstCanvas);
+      }
+    } catch (_) {}
+  });
+
+  // Strip selection rings & guide overlays from export clone
+  clone.querySelectorAll(".guide-overlay, [data-guide]").forEach((g) => g.remove());
+
+  // Normalize root clone box so negative canvas x/y never shifts or clips the export
+  Object.assign(clone.style, {
+    position: "relative",
+    left: "0px",
+    top: "0px",
+    right: "auto",
+    bottom: "auto",
+    inset: "0px auto auto 0px",
+    insetInlineStart: "0px",
+    insetBlockStart: "0px",
+    transform: "none",
+    margin: "0px",
+    width: `${targetW}px`,
+    height: `${targetH}px`,
+    maxWidth: "none",
+    maxHeight: "none",
+    outline: "none",
+  });
+  if (bgColor) {
+    clone.style.backgroundColor = bgColor;
+  }
+
+  host.appendChild(clone);
+  document.body.appendChild(host);
+
+  // Collect & inline external image URLs across all elements in clone
+  const urlRx = /url\(["']?([^"')]+)["']?\)/g;
+  const externalUrls = new Set();
+  const allCloneEls = [clone, ...Array.from(clone.querySelectorAll("*"))];
+  for (const domEl of allCloneEls) {
+    const tag = domEl.tagName?.toLowerCase();
+    if (tag === "img") {
+      const s = domEl.getAttribute("src") || "";
+      if (s && !s.startsWith("data:") && !s.startsWith("blob:")) externalUrls.add(s);
+    } else if (tag === "image") {
+      const s = domEl.getAttribute("href") || domEl.getAttribute("xlink:href") || "";
+      if (s && !s.startsWith("data:") && !s.startsWith("blob:")) externalUrls.add(s);
+    }
+    for (const prop of ["backgroundImage", "maskImage", "webkitMaskImage"]) {
+      const val = domEl.style?.[prop] || "";
+      if (!val || val === "none") continue;
+      let m;
+      urlRx.lastIndex = 0;
+      while ((m = urlRx.exec(val)) !== null) {
+        if (m[1] && !m[1].startsWith("data:") && !m[1].startsWith("blob:")) {
+          externalUrls.add(m[1]);
+        }
+      }
+    }
+  }
+
+  const urlList = Array.from(externalUrls);
+  const urlMap = new Map();
+  const CONCURRENCY = 8;
+  for (let i = 0; i < urlList.length; i += CONCURRENCY) {
+    const batch = urlList.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (u) => {
+        urlMap.set(u, await fetchAsDataUrl(u));
+      }),
+    );
+  }
+
+  for (const domEl of allCloneEls) {
+    const tag = domEl.tagName?.toLowerCase();
+    if (tag === "img") {
+      const s = domEl.getAttribute("src") || "";
+      if (urlMap.has(s)) domEl.setAttribute("src", urlMap.get(s));
+    } else if (tag === "image") {
+      for (const attr of ["href", "xlink:href"]) {
+        const s = domEl.getAttribute(attr);
+        if (s && urlMap.has(s)) domEl.setAttribute(attr, urlMap.get(s));
+      }
+    }
+    for (const prop of ["backgroundImage", "maskImage", "webkitMaskImage"]) {
+      const val = domEl.style?.[prop] || "";
+      if (!val || val === "none") continue;
+      const nextVal = val.replace(urlRx, (full, captured) =>
+        urlMap.has(captured) ? `url("${urlMap.get(captured)}")` : full,
+      );
+      if (nextVal !== val) domEl.style[prop] = nextVal;
+    }
+  }
+
+  // Ensure every <img> inside clone finishes decoding before capture
+  const cloneImgs = Array.from(clone.querySelectorAll("img"));
+  if (cloneImgs.length > 0) {
+    await Promise.all(
+      cloneImgs.map((img) => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise((res) => {
+          img.onload = () => res();
+          img.onerror = () => res();
+          setTimeout(res, 1500);
+        });
+      }),
+    );
+  }
+
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 40)));
+  return { clone, cleanup: () => host.remove() };
+}
+
 /** Rasterise a node's rendered DOM element via html-to-image's toCanvas. */
 async function rasteriseNode(node, scale, doc) {
   const el = document.querySelector(`[data-node-id="${node.id}"]`);
   if (!el) throw new Error("Node is not rendered");
   const { toCanvas } = await import("html-to-image");
 
-  // Determine exact geometry
-  const targetW = (node.size?.w?.kind === "fixed" && node.size.w.px) || el.offsetWidth || Math.round(el.getBoundingClientRect().width);
-  const targetH = (node.size?.h?.kind === "fixed" && node.size.h.px) || el.offsetHeight || Math.round(el.getBoundingClientRect().height);
+  // Determine exact unscaled geometry
+  const targetW =
+    (node.size?.w?.kind === "fixed" && node.size.w.px) ||
+    el.offsetWidth ||
+    Math.round(el.getBoundingClientRect().width);
+  const targetH =
+    (node.size?.h?.kind === "fixed" && node.size.h.px) ||
+    el.offsetHeight ||
+    Math.round(el.getBoundingClientRect().height);
 
-  // Await web fonts ready
   if (typeof document !== "undefined" && document.fonts?.ready) {
     try {
       await document.fonts.ready;
     } catch (_) {}
-  }
-
-  // Ensure all <img> elements inside are loaded before capture
-  if (typeof document !== "undefined") {
-    const imgEls = Array.from(el.querySelectorAll("img"));
-    if (imgEls.length > 0) {
-      await Promise.all(
-        imgEls.map((img) => {
-          if (img.complete) return Promise.resolve();
-          return new Promise((res) => {
-            img.onload = () => res();
-            img.onerror = () => res();
-            setTimeout(res, 250);
-          });
-        })
-      );
-    }
   }
 
   // Resolve background color if node or frame has one
@@ -3715,63 +3900,48 @@ async function rasteriseNode(node, scale, doc) {
     bg = "#FFFFFF";
   }
 
-  const captureOpts = {
-    pixelRatio: scale || 1,
-    width: targetW,
-    height: targetH,
-    skipFonts: true,
-    fontEmbedCSS: "",
-    cacheBust: false,
-    backgroundColor: bg || undefined,
-    filter: (domNode) => {
-      if (domNode.classList?.contains("guide-overlay") || domNode.dataset?.guide) {
-        return false;
-      }
-      return true;
-    },
-    style: {
-      transform: "none",
-      position: "relative",
-      left: "0px",
-      top: "0px",
-      margin: "0",
-      width: `${targetW}px`,
-      height: `${targetH}px`,
-      maxWidth: "none",
-      maxHeight: "none",
-    },
-  };
-
-  // Chromium SVG <foreignObject> async rasterization fix:
-  // First warmup pass compiles and caches SVG foreignObject & images
+  const { clone, cleanup } = await createIsolatedExportClone(el, targetW, targetH, bg);
   try {
-    await toCanvas(el, captureOpts);
-  } catch (_) {}
-  await new Promise((r) => setTimeout(r, 60));
+    const captureOpts = {
+      pixelRatio: scale || 1,
+      width: targetW,
+      height: targetH,
+      skipFonts: true,
+      fontEmbedCSS: "",
+      cacheBust: false,
+      backgroundColor: bg || undefined,
+    };
 
-  // Second pass: final high-fidelity render
-  let canvas = await toCanvas(el, captureOpts);
+    // Warmup + final high-fidelity pass for Chromium SVG <foreignObject>
+    try {
+      await toCanvas(clone, captureOpts);
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 50));
 
-  // Fallback check: sample middle of canvas to ensure content rendered
-  const ctx = canvas.getContext("2d");
-  if (ctx && canvas.width > 0 && canvas.height > 0) {
-    const cx = Math.max(0, Math.floor(canvas.width / 2) - 16);
-    const cy = Math.max(0, Math.floor(canvas.height / 2) - 16);
-    const sample = ctx.getImageData(cx, cy, Math.min(canvas.width, 32), Math.min(canvas.height, 32)).data;
-    let hasVisiblePixels = false;
-    for (let i = 3; i < sample.length; i += 4) {
-      if (sample[i] > 0) {
-        hasVisiblePixels = true;
-        break;
+    let canvas = await toCanvas(clone, captureOpts);
+
+    const ctx = canvas.getContext("2d");
+    if (ctx && canvas.width > 0 && canvas.height > 0) {
+      const cx = Math.max(0, Math.floor(canvas.width / 2) - 16);
+      const cy = Math.max(0, Math.floor(canvas.height / 2) - 16);
+      const sample = ctx.getImageData(cx, cy, Math.min(canvas.width, 32), Math.min(canvas.height, 32)).data;
+      let hasVisiblePixels = false;
+      for (let i = 3; i < sample.length; i += 4) {
+        if (sample[i] > 0) {
+          hasVisiblePixels = true;
+          break;
+        }
+      }
+      if (!hasVisiblePixels) {
+        await new Promise((r) => setTimeout(r, 120));
+        canvas = await toCanvas(clone, captureOpts);
       }
     }
-    if (!hasVisiblePixels) {
-      await new Promise((r) => setTimeout(r, 120));
-      canvas = await toCanvas(el, captureOpts);
-    }
-  }
 
-  return canvas;
+    return canvas;
+  } finally {
+    cleanup();
+  }
 }
 
 /** Render a node's rendered DOM element to SVG via html-to-image's toSvg. */
@@ -3785,6 +3955,10 @@ async function rasteriseSvg(node, doc) {
     if (svgEl) {
       const clone = svgEl.cloneNode(true);
       clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      const computedColor = typeof window !== "undefined" ? window.getComputedStyle(svgEl)?.color : "";
+      if (computedColor && !clone.getAttribute("color")) {
+        clone.setAttribute("color", computedColor);
+      }
       const serializer = new XMLSerializer();
       const str = serializer.serializeToString(clone);
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(str)}`;
@@ -3792,8 +3966,14 @@ async function rasteriseSvg(node, doc) {
   }
 
   const { toSvg } = await import("html-to-image");
-  const targetW = (node.size?.w?.kind === "fixed" && node.size.w.px) || el.offsetWidth || Math.round(el.getBoundingClientRect().width);
-  const targetH = (node.size?.h?.kind === "fixed" && node.size.h.px) || el.offsetHeight || Math.round(el.getBoundingClientRect().height);
+  const targetW =
+    (node.size?.w?.kind === "fixed" && node.size.w.px) ||
+    el.offsetWidth ||
+    Math.round(el.getBoundingClientRect().width);
+  const targetH =
+    (node.size?.h?.kind === "fixed" && node.size.h.px) ||
+    el.offsetHeight ||
+    Math.round(el.getBoundingClientRect().height);
 
   let fontEmbedCSS = "";
   if (typeof document !== "undefined") {
@@ -3803,24 +3983,18 @@ async function rasteriseSvg(node, doc) {
     }
   }
 
-  return toSvg(el, {
-    skipFonts: true,
-    fontEmbedCSS: fontEmbedCSS || "",
-    cacheBust: false,
-    width: targetW,
-    height: targetH,
-    style: {
-      transform: "none",
-      position: "relative",
-      left: "0px",
-      top: "0px",
-      margin: "0",
-      width: `${targetW}px`,
-      height: `${targetH}px`,
-      maxWidth: "none",
-      maxHeight: "none",
-    },
-  });
+  const { clone, cleanup } = await createIsolatedExportClone(el, targetW, targetH);
+  try {
+    return await toSvg(clone, {
+      skipFonts: true,
+      fontEmbedCSS: fontEmbedCSS || "",
+      cacheBust: false,
+      width: targetW,
+      height: targetH,
+    });
+  } finally {
+    cleanup();
+  }
 }
 
 function downloadUrl(urlOrBlob, filename) {

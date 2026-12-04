@@ -352,7 +352,7 @@ function buildSystemPrompt(canvasContext) {
     '2. `patch_node`: `{ "action": "patch_node", "nodeId": "<targetIdFromContext>" | "selection" | "@Name", "nodeIds"?: ["id1","id2"], "patch": { "name"?: "...", "visible"?: true, "hidden"?: false, "x"?: 0, "y"?: 0, "absolute"?: false, "constraints"?: {...}, "w"?: 320|"fill"|"fit"|"auto"|"natural", "h"?: 120|"fill"|"fit"|"auto"|"aspect"|"natural", "matchImageAspectRatio"?: true, "minWidth"?: 0, "maxWidth"?: 600, "minHeight"?: 0, "maxHeight"?: 600, "rotation"?: 0, "clipContent"?: true, "fit"?: "cover"|"contain"|"fill", "layout"?: {...}, "style"?: { ... }, "rawStyle"?: { ... }, "svgMarkup"?: "...", "viewBox"?: "...", "text"?: { "content"?: "...", "fontSize"?: 24, "fontWeight"?: 600, "fontFamily"?: "...", "lineHeight"?: 1.3, "letterSpacing"?: 0, "align"?: "left"|"center"|"right", "verticalAlign"?: "top"|"middle"|"bottom", "italic"?: false, "underline"?: false, "textTransform"?: "none"|"uppercase", "whiteSpace"?: "normal"|"nowrap", "textOverflow"?: "clip"|"ellipsis", "truncate"?: false, "color"?: "#..." } } }`',
     '   - On `image` nodes, `canvasContext` includes `image.naturalWidth`, `image.naturalHeight`, and `image.aspectRatio` when known. Even better, setting `"h": "auto"` (or `"h": "aspect"` or `"matchImageAspectRatio": true`) automatically computes exact proportional pixel height from intrinsic image dimensions! Use `"h": "natural"` and `"w": "natural"` to reset to intrinsic pixels. Also supports batch `nodeIds` to update multiple layers in one op.',
     '3. `move_node` / `duplicate_node` / `replace_node` / `delete_node`: reposition (`parentId`, `index`, `beforeId`, `afterId`, `placement`), clone (`dx`, `dy`), swap subtree (`node`), or delete (`nodeId`).',
-    '4. `add_token` / `update_token` / `delete_token`: `{ "action": "add_token", "name": "accent/primary", "category": "color", "value": "#6366F1" }`',
+    '4. `add_token` / `update_token` / `delete_token` / `set_tokens`: `{ "action": "add_token", "name": "bg/canvas", "type": "color", "value": "#FAFAFA" }` or `{ "action": "set_tokens", "tokens": [{ "id"?: "tok-1", "name": "bg/canvas", "type": "color", "value": "#FAFAFA" }] }`. Valid token `type` values: `color`, `opacity`, `radius`, `spacing`, `container`, `breakpoint`, `fontFamily`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`. Updating an existing token by `id` or `name` updates the live Theme panel cleanly.',
     "",
     "Supported `style` properties (full Anchor Studio styling):",
     '- Gradient fill: `{ "kind": "gradient", "gradientType": "linear"|"radial"|"conic", "angle": 135, "stops": [{ "color": "#FFAE38", "at": 0, "alpha": 1 }, { "color": "#FF7A00", "at": 50 }, { "color": "#E84D00", "at": 100 }] }`',
@@ -363,7 +363,8 @@ function buildSystemPrompt(canvasContext) {
     '- Filters & Glassmorphism Blur: `"filters": { "blur": 0, "brightness": 100, "contrast": 100, "saturate": 100 }`, `"backdropFilters": { "blur": 16, "saturate": 160 }`, `"blendMode": "normal"|"multiply"|"screen"|"overlay"`, `"opacity": 0.95`.',
     "",
     "- If the user asks ONLY for a standalone vector icon or SVG artwork, you may output a ```svg ... ``` block containing valid `<svg viewBox=\"...\">...</svg>` markup.",
-    "- `canvasContext.selection` includes the COMPLETE selected frame subtree, and `canvasContext.pageImages` lists real image assets/URLs from ALL frames on the active page (including `assetId`, `url`, `naturalWidth`, `naturalHeight`). Whenever building or populating sections, ALWAYS reuse existing real images from `canvasContext.pageImages` or `canvasContext.selection` (via `image: { url, assetId, fit }`) instead of empty colored boxes or fake placeholders.",
+    "- `canvasContext.selection` includes the COMPLETE selected frame subtree, `canvasContext.rootFrames` summarizes every frame on the active page (`id`, `name`, `w`, `h`, `colors`, `fonts`, shallow sections), `canvasContext.pages` lists all pages, and `canvasContext.pageImages` lists real image assets/URLs across all frames on the page (ALWAYS reuse real images via `image: { url, assetId, fit }` instead of empty placeholders).",
+    "- ON-DEMAND FULL INSPECTION OF OTHER FRAMES: When making variations or referencing elements from **unselected frames or other pages**, if you need their complete deep layers/styles/SVGs/text before generating, emit ONLY `{ \"operations\": [{ \"action\": \"inspect_nodes\", \"nodeIds\": [\"<frameId>\", \"@FrameName\"], \"reason\": \"...\" }] }` (or `\"pageIds\": [\"...\"]`, or `\"nodeIds\": [\"all\"]`) inside ```json-canvas ... ``` (or ```json-inspect ... ```). Anchor Studio will immediately return the full detailed trees inside `canvasContext.inspectedNodes` in an automatic follow-up turn.",
     "- CRITICAL COMPLETENESS & SPEED RULE: For multi-section pages, emit **separate per-section `create_node` operations** (`operations: [heroOp, spotlightOp, curatedOp, gridOp, footerOp]`) instead of one gigantic nested `replace_node`! Never emit empty placeholder containers (`Frame 320`), never exceed ~180 layers in one reply, and NEVER claim in prose or `summary` that you built sections that were not actually emitted in `operations`.",
     "- Format the json-canvas JSON on compact minimal lines (single-line or no excessive indentation/zero fields) so large multi-section designs finish quickly and close with ```.",
     "- Always include a short 1-2 sentence explanation outside the ```json-canvas``` fence.",
@@ -720,6 +721,7 @@ async function callGemini({
   attachments,
   timeoutMs = 180000,
   stream = false,
+  disableThinking = false,
   onThinkingDelta = null,
   onContentDelta = null,
   signal = null,
@@ -752,7 +754,8 @@ async function callGemini({
     };
   });
 
-  const supportsThoughts = /2\.5|3\.|4|thinking|pro|flash/i.test(String(model || "")) &&
+  const supportsThoughts = !disableThinking &&
+    /2\.5|3\.|4|thinking|pro|flash/i.test(String(model || "")) &&
     !/1\.5|1\.0|2\.0-flash-lite/i.test(String(model || ""));
 
   let thinking = "";
@@ -869,13 +872,13 @@ async function callGemini({
 
 function hasCanvasArtifact(replyText) {
   const text = String(replyText || "");
-  if (/```(?:json-canvas|canvas-json|json|jsonc|css|scss|html|htm|jsx|tsx|svg|xml)?\s*[\{\[<.#a-z]/i.test(text)) {
+  if (/```(?:json-canvas|canvas-json|json-inspect|inspect-canvas|inspect|json|jsonc|css|scss|html|htm|jsx|tsx|svg|xml)?\s*[\{\[<.#a-z]/i.test(text)) {
     return true;
   }
   if (/"(?:operations|ops|actions|changes|edits|nodes|style|fill|fills|gradient|shadows|borders)"\s*:/.test(text)) {
     return true;
   }
-  if (/"action"\s*:\s*"(?:create_frame|create_node|patch_node|update_node|move_node|duplicate_node|replace_node|delete_node|add_token)"/i.test(text)) {
+  if (/"action"\s*:\s*"(?:create_frame|create_node|patch_node|update_node|move_node|duplicate_node|replace_node|delete_node|add_token|set_tokens|inspect_nodes|inspect_frame)"/i.test(text)) {
     return true;
   }
   if (text.includes("<svg") && text.includes("</svg>")) return true;
@@ -905,6 +908,7 @@ async function invokeProvider({
   attachments,
   timeoutMs = 180000,
   stream = false,
+  disableThinking = false,
   onThinkingDelta = null,
   onContentDelta = null,
   signal = null,
@@ -932,6 +936,7 @@ async function invokeProvider({
       attachments,
       timeoutMs,
       stream,
+      disableThinking,
       onThinkingDelta,
       onContentDelta,
       signal,
@@ -1097,7 +1102,7 @@ export async function POST(request) {
           let finalReply = result.reply;
           let finalThinking = (combinedThinking || result.thinking || "").trim();
 
-          if (looksLikeCanvasActionRequest(validMessages) && !hasCanvasArtifact(finalReply)) {
+          if (!String(finalReply || "").trim() || (looksLikeCanvasActionRequest(validMessages) && !hasCanvasArtifact(finalReply))) {
             if (emit) emit({ type: "stage", stage: "Generating structured canvas updates…" });
             try {
               const repairMessages = [
@@ -1105,7 +1110,7 @@ export async function POST(request) {
                 ...(finalReply ? [{ role: "assistant", text: finalReply }] : []),
                 {
                   role: "user",
-                  text: "Your previous message only described edits in text without emitting a ```json-canvas``` block, so nothing changed on the canvas. Output a concise 1-sentence summary AND the complete ```json-canvas ... ``` JSON block executing those exact changes right now.",
+                  text: "Your previous turn produced no executable ```json-canvas``` block, so nothing changed on the canvas. Immediately output a short 1-sentence summary AND the complete ```json-canvas ... ``` JSON block executing the requested theme tokens and canvas operations.",
                 },
               ];
               const repaired = await invokeProvider({
@@ -1116,8 +1121,9 @@ export async function POST(request) {
                 systemPrompt,
                 messages: repairMessages,
                 attachments: [],
-                timeoutMs: 60000,
+                timeoutMs: 120000,
                 stream: Boolean(emit),
+                disableThinking: true,
                 signal: request.signal,
                 onThinkingDelta: emit
                   ? (delta) => {
@@ -1127,7 +1133,7 @@ export async function POST(request) {
                   : null,
                 onContentDelta: emit ? (delta) => emit({ type: "content", delta }) : null,
               });
-              if (repaired.ok && hasCanvasArtifact(repaired.reply)) {
+              if (repaired.ok && String(repaired.reply || "").trim()) {
                 finalReply = repaired.reply;
                 if (repaired.thinking) {
                   finalThinking = `${finalThinking}\n${repaired.thinking}`.trim();
@@ -1136,6 +1142,18 @@ export async function POST(request) {
             } catch {
               // Keep original reply if self-repair pass fails
             }
+          }
+
+          if (!String(finalReply || "").trim()) {
+            keyAttempts.push({
+              keyId: entry.id,
+              label: entry.label || "",
+              status: "error",
+              httpStatus: 502,
+              error: "Model returned an empty response after thinking.",
+              ok: false,
+            });
+            continue;
           }
 
           if (thinkingStartedAt && !thinkingEndedAt) {
