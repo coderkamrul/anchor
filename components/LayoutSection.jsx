@@ -158,33 +158,72 @@ function GridContainerControls({ node, tokens, patchNodeLayout, removeGrid }) {
   };
 
   const addColumnTrack = () => {
-    const next = [...colTracks, { id: `t${colTracks.length + 1}`, size: 1, unit: "fr", raw: "1fr" }];
-    updateColTracks(next);
+    updateColTracks([
+      ...colTracks,
+      { id: `t${colTracks.length + 1}`, size: 1, unit: "fr", raw: "1fr" },
+    ]);
+  };
+
+  const removeLastColumnTrack = () => {
+    if (colTracks.length <= 1) return;
+    updateColTracks(colTracks.slice(0, -1));
   };
 
   const removeColumnTrack = (idx) => {
     if (colTracks.length <= 1) return;
-    const next = colTracks.filter((_, i) => i !== idx);
-    updateColTracks(next);
+    updateColTracks(colTracks.filter((_, i) => i !== idx));
   };
 
   const addRowTrack = () => {
-    const next = [...rowTracks, { id: `r${rowTracks.length + 1}`, size: "auto", unit: "auto", raw: "auto" }];
-    updateRowTracks(next);
+    updateRowTracks([
+      ...rowTracks,
+      { id: `r${rowTracks.length + 1}`, size: "auto", unit: "auto", raw: "auto" },
+    ]);
+  };
+
+  const removeLastRowTrack = () => {
+    if (rowTracks.length <= 1) return;
+    updateRowTracks(rowTracks.slice(0, -1));
   };
 
   const removeRowTrack = (idx) => {
     if (rowTracks.length <= 1) return;
-    const next = rowTracks.filter((_, i) => i !== idx);
-    updateRowTracks(next);
+    updateRowTracks(rowTracks.filter((_, i) => i !== idx));
+  };
+
+  const formatTrack = (tr) =>
+    tr.unit === "fr"
+      ? `${tr.size}fr`
+      : tr.unit === "px"
+      ? `${tr.size}px`
+      : tr.unit === "%"
+      ? `${tr.size}%`
+      : tr.size;
+
+  const parseTrackInput = (tr, rawVal) => {
+    const val = rawVal.trim();
+    if (val.endsWith("fr")) return { ...tr, size: parseFloat(val) || 1, unit: "fr" };
+    if (val.endsWith("px")) return { ...tr, size: parseFloat(val) || 100, unit: "px" };
+    if (val.endsWith("%")) return { ...tr, size: parseFloat(val) || 50, unit: "%" };
+    if (val === "auto") return { ...tr, size: "auto", unit: "auto" };
+    const num = parseFloat(val);
+    if (!Number.isNaN(num)) return { ...tr, size: num, unit: "fr" };
+    return { ...tr, size: val || "1fr", unit: "custom", raw: val || "1fr" };
   };
 
   const colGap = Math.round(resolveNumeric(layout.columnGap ?? layout.gap ?? 16, tokens) || 0);
   const rGap = Math.round(resolveNumeric(layout.rowGap ?? layout.gap ?? 16, tokens) || 0);
 
+  const curJustify = layout.justifyItems || "stretch";
+  const curAlign = layout.alignItems || "stretch";
+  const isStretched = curJustify === "stretch" && curAlign === "stretch";
+  const posNames = ["start", "center", "end"];
+  const isDense = (layout.autoFlow || "row").includes("dense");
+  const isColFlow = (layout.autoFlow || "row").startsWith("column");
+
   return (
     <div className="flex flex-col gap-2 mt-1">
-      {/* Grid Section Header with minus button */}
+      {/* Header matching Flex */}
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-[var(--text-1)]">Grid</span>
         <button
@@ -199,219 +238,283 @@ function GridContainerControls({ node, tokens, patchNodeLayout, removeGrid }) {
         </button>
       </div>
 
-      {/* Display & Auto-flow row */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Display</label>
-          <select
-            value={layout.display || "grid"}
-            onChange={(e) => patchNodeLayout?.(node.id, { display: e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="grid">grid</option>
-            <option value="inline-grid">inline-grid</option>
-          </select>
+      {/* 3x3 Alignment Matrix (left, 96px matching Flex) + Core Grid Controls (right) */}
+      <div className="flex items-stretch gap-1.5">
+        {/* 3x3 Alignment Matrix */}
+        <div className="w-[96px] shrink-0 self-stretch rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-1.5 relative select-none overflow-hidden">
+          {isStretched && (
+            <div className="absolute inset-1.5 rounded-[5px] bg-[#0D99FF]/10 dark:bg-[#0D99FF]/20 border border-[#0D99FF]/30 pointer-events-none" />
+          )}
+          <div className="grid grid-cols-3 grid-rows-3 w-full h-full min-h-[72px] relative z-10">
+            {posNames.map((aItem) =>
+              posNames.map((jItem) => {
+                const isActive = !isStretched && curAlign === aItem && curJustify === jItem;
+                return (
+                  <button
+                    key={`${aItem}-${jItem}`}
+                    type="button"
+                    onClick={() =>
+                      patchNodeLayout?.(node.id, {
+                        justifyItems: jItem,
+                        alignItems: aItem,
+                      })
+                    }
+                    className="flex items-center justify-center rounded-[4px] hover:bg-[var(--surface-hover)]/80 transition-colors cursor-pointer"
+                    title={`Align ${aItem} / Justify ${jItem}`}
+                  >
+                    {isActive ? (
+                      <div className="flex items-center justify-center gap-[1.5px]">
+                        <span className="w-[2px] h-2 rounded-full bg-[#0D99FF]" />
+                        <span className="w-[2px] h-3 rounded-full bg-[#0D99FF]" />
+                        <span className="w-[2px] h-2 rounded-full bg-[#0D99FF]" />
+                      </div>
+                    ) : (
+                      <span
+                        className={`w-[3px] h-[3px] rounded-full ${
+                          isStretched
+                            ? "bg-[#0D99FF]/70"
+                            : "bg-[var(--text-3)]"
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              }),
+            )}
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Auto-flow</label>
-          <select
-            value={layout.autoFlow || "row"}
-            onChange={(e) => patchNodeLayout?.(node.id, { autoFlow: e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="row">row</option>
-            <option value="column">column</option>
-            <option value="row dense">row dense</option>
-            <option value="column dense">column dense</option>
-          </select>
-        </div>
-      </div>
 
-      {/* Columns Tracks Manager */}
-      <div className="flex flex-col gap-1 p-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)]">
-        <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-2)]">
-          <span className="flex items-center gap-1.5 text-[var(--text-1)]">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-              <rect x="2" y="2" width="5" height="12" rx="1" />
-              <rect x="9" y="2" width="5" height="12" rx="1" />
-            </svg>
-            Columns ({colTracks.length})
-          </span>
-          <button
-            type="button"
-            onClick={addColumnTrack}
-            className="flex h-5 w-5 items-center justify-center rounded hover:bg-[var(--surface-hover)] text-[var(--text-2)] hover:text-[var(--text-1)] shrink-0 transition-colors cursor-pointer"
-            title="Add column"
-          >
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-              <path d="M6 2v8M2 6h8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-1.5 mt-1">
-          {colTracks.map((tr, idx) => (
-            <div
-              key={tr.id || idx}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--text-1)]"
+        {/* Right Side Compact Controls matching Flex field rhythm */}
+        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+          {/* Row 1: Flow Direction + Dense + Stretch */}
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 flex h-[var(--row-field-h)] rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-0.5">
+              <button
+                type="button"
+                onClick={() =>
+                  patchNodeLayout?.(node.id, {
+                    autoFlow: isDense ? "row dense" : "row",
+                  })
+                }
+                className={`flex-1 flex items-center justify-center rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
+                  !isColFlow
+                    ? "bg-[var(--surface-hover)] text-[var(--text-1)] shadow-2xs font-semibold"
+                    : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+                title="Row flow"
+              >
+                <svg width="10" height="10" viewBox="0 0 9 9" fill="none">
+                  <path d="M0.5 4.49971H8.4M8.4 4.49971L5.3 1.16895M8.4 4.49971L5.3 7.83048" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"></path>
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  patchNodeLayout?.(node.id, {
+                    autoFlow: isDense ? "column dense" : "column",
+                  })
+                }
+                className={`flex-1 flex items-center justify-center rounded-[var(--radius-sm)] transition-colors cursor-pointer ${
+                  isColFlow
+                    ? "bg-[var(--surface-hover)] text-[var(--text-1)] shadow-2xs font-semibold"
+                    : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+                title="Column flow"
+              >
+                <svg width="10" height="10" viewBox="0 0 9 9" fill="none" className="rotate-90">
+                  <path d="M0.5 4.49971H8.4M8.4 4.49971L5.3 1.16895M8.4 4.49971L5.3 7.83048" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"></path>
+                </svg>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                patchNodeLayout?.(
+                  node.id,
+                  isStretched
+                    ? { justifyItems: "start", alignItems: "start" }
+                    : { justifyItems: "stretch", alignItems: "stretch" },
+                )
+              }
+              className={`w-[var(--row-field-h)] h-[var(--row-field-h)] flex items-center justify-center rounded-[var(--radius-md)] border transition-colors shrink-0 cursor-pointer ${
+                isStretched
+                  ? "border-[var(--accent)] bg-[var(--surface-hover)] text-[var(--accent)]"
+                  : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+              }`}
+              title={isStretched ? "Stretch items active" : "Stretch items to fill cells"}
             >
-              <input
-                type="text"
-                value={tr.unit === "fr" ? `${tr.size}fr` : tr.unit === "px" ? `${tr.size}px` : tr.unit === "%" ? `${tr.size}%` : tr.size}
-                onChange={(e) => {
-                  const val = e.target.value.trim();
-                  const next = [...colTracks];
-                  if (val.endsWith("fr")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 1, unit: "fr" };
-                  } else if (val.endsWith("px")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 100, unit: "px" };
-                  } else if (val.endsWith("%")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 50, unit: "%" };
-                  } else if (val === "auto") {
-                    next[idx] = { ...tr, size: "auto", unit: "auto" };
-                  } else {
-                    const num = parseFloat(val);
-                    if (!isNaN(num)) next[idx] = { ...tr, size: num, unit: "fr" };
-                    else next[idx] = { ...tr, size: val, unit: "custom", raw: val };
-                  }
-                  updateColTracks(next);
-                }}
-                className="w-12 bg-transparent text-center font-mono outline-none text-[11px]"
-              />
-              {colTracks.length > 1 && (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
+                <line x1="1.5" y1="2" x2="1.5" y2="10" strokeLinecap="round" />
+                <line x1="10.5" y1="2" x2="10.5" y2="10" strokeLinecap="round" />
+                <rect x="3.5" y="4" width="5" height="4" rx="0.8" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Row 2: Quick Columns & Rows steppers */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex h-[var(--row-field-h)] items-center justify-between rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5">
+              <span className="text-[10px] font-medium text-[var(--text-2)] pl-0.5">Cols</span>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => removeColumnTrack(idx)}
-                  className="flex h-3.5 w-3.5 items-center justify-center rounded text-[var(--text-3)] hover:text-red-500 shrink-0 cursor-pointer"
+                  onClick={removeLastColumnTrack}
+                  disabled={colTracks.length <= 1}
+                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] disabled:opacity-30 cursor-pointer"
                   title="Remove column"
                 >
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-                    <path d="M2 2l6 6M8 2l-6 6" strokeLinecap="round" />
-                  </svg>
+                  −
                 </button>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Rows Tracks Manager */}
-      <div className="flex flex-col gap-1 p-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)]">
-        <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-2)]">
-          <span className="flex items-center gap-1.5 text-[var(--text-1)]">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-              <rect x="2" y="2" width="12" height="5" rx="1" />
-              <rect x="2" y="9" width="12" height="5" rx="1" />
-            </svg>
-            Rows ({rowTracks.length})
-          </span>
-          <button
-            type="button"
-            onClick={addRowTrack}
-            className="flex h-5 w-5 items-center justify-center rounded hover:bg-[var(--surface-hover)] text-[var(--text-2)] hover:text-[var(--text-1)] shrink-0 transition-colors cursor-pointer"
-            title="Add row"
-          >
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-              <path d="M6 2v8M2 6h8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-1.5 mt-1">
-          {rowTracks.map((tr, idx) => (
-            <div
-              key={tr.id || idx}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--line)] text-xs text-[var(--text-1)]"
-            >
-              <input
-                type="text"
-                value={tr.unit === "fr" ? `${tr.size}fr` : tr.unit === "px" ? `${tr.size}px` : tr.unit === "%" ? `${tr.size}%` : tr.size}
-                onChange={(e) => {
-                  const val = e.target.value.trim();
-                  const next = [...rowTracks];
-                  if (val.endsWith("fr")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 1, unit: "fr" };
-                  } else if (val.endsWith("px")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 100, unit: "px" };
-                  } else if (val.endsWith("%")) {
-                    next[idx] = { ...tr, size: parseFloat(val) || 50, unit: "%" };
-                  } else if (val === "auto") {
-                    next[idx] = { ...tr, size: "auto", unit: "auto" };
-                  } else {
-                    const num = parseFloat(val);
-                    if (!isNaN(num)) next[idx] = { ...tr, size: num, unit: "fr" };
-                    else next[idx] = { ...tr, size: val, unit: "custom", raw: val };
-                  }
-                  updateRowTracks(next);
-                }}
-                className="w-12 bg-transparent text-center font-mono outline-none text-[11px]"
-              />
-              {rowTracks.length > 1 && (
+                <span className="text-xs font-medium font-mono tabular-nums text-[var(--text-1)] min-w-[12px] text-center">
+                  {colTracks.length}
+                </span>
                 <button
                   type="button"
-                  onClick={() => removeRowTrack(idx)}
-                  className="flex h-3.5 w-3.5 items-center justify-center rounded text-[var(--text-3)] hover:text-red-500 shrink-0 cursor-pointer"
+                  onClick={addColumnTrack}
+                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  title="Add column"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <div className="flex h-[var(--row-field-h)] items-center justify-between rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5">
+              <span className="text-[10px] font-medium text-[var(--text-2)] pl-0.5">Rows</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={removeLastRowTrack}
+                  disabled={rowTracks.length <= 1}
+                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] disabled:opacity-30 cursor-pointer"
                   title="Remove row"
                 >
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0">
-                    <path d="M2 2l6 6M8 2l-6 6" strokeLinecap="round" />
-                  </svg>
+                  −
                 </button>
-              )}
+                <span className="text-xs font-medium font-mono tabular-nums text-[var(--text-1)] min-w-[12px] text-center">
+                  {rowTracks.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={addRowTrack}
+                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  title="Add row"
+                >
+                  +
+                </button>
+              </div>
             </div>
-          ))}
+          </div>
+
+          {/* Row 3: Col gap & Row gap scrubbable inputs */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
+              <ScrubbableNumberInput
+                label={
+                  <svg width="11" height="11" viewBox="0 0 13 12" fill="none" stroke="currentColor">
+                    <rect x="0.5" y="1.5" width="3" height="9" rx="0.5" />
+                    <rect x="9.5" y="1.5" width="3" height="9" rx="0.5" />
+                    <line x1="6.5" y1="0" x2="6.5" y2="12" />
+                  </svg>
+                }
+                value={colGap}
+                min={0}
+                onCommit={(v) => patchNodeLayout?.(node.id, { columnGap: v, gap: v })}
+                labelClassName="mr-1.5 text-[var(--text-2)] select-none cursor-ew-resize hover:text-[var(--text-1)] shrink-0 flex items-center"
+                inputClassName="w-full text-right text-xs font-medium font-mono text-[var(--text-1)] bg-transparent outline-none"
+              />
+            </div>
+            <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
+              <ScrubbableNumberInput
+                label={
+                  <svg width="11" height="11" viewBox="0 0 13 12" fill="none" stroke="currentColor">
+                    <rect x="1.5" y="0.5" width="10" height="3" rx="0.5" />
+                    <rect x="1.5" y="8.5" width="10" height="3" rx="0.5" />
+                    <line x1="0" y1="6" x2="13" y2="6" />
+                  </svg>
+                }
+                value={rGap}
+                min={0}
+                onCommit={(v) => patchNodeLayout?.(node.id, { rowGap: v, gap: v })}
+                labelClassName="mr-1.5 text-[var(--text-2)] select-none cursor-ew-resize hover:text-[var(--text-1)] shrink-0 flex items-center"
+                inputClassName="w-full text-right text-xs font-medium font-mono text-[var(--text-1)] bg-transparent outline-none"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Gaps: Column Gap & Row Gap */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <ScrubbableNumberInput
-            label="Col gap"
-            value={colGap}
-            min={0}
-            onCommit={(v) => patchNodeLayout?.(node.id, { columnGap: v, gap: v })}
-            labelClassName="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium cursor-ew-resize hover:text-[var(--text-1)] shrink-0"
-            inputClassName="w-full text-right text-xs font-medium text-[var(--text-1)] bg-transparent outline-none"
-          />
+      {/* Compact Track Sizes Row (inline, no double nested card borders) */}
+      <div className="flex flex-col gap-1.5 pt-1">
+        <div className="flex items-start gap-2">
+          <span className="w-[46px] shrink-0 pt-1 text-[11px] text-[var(--text-2)]">
+            Cols
+          </span>
+          <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1">
+            {colTracks.map((tr, idx) => (
+              <div
+                key={tr.id || idx}
+                className="flex items-center h-6 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[var(--text-1)] focus-within:border-[var(--accent)]"
+              >
+                <input
+                  type="text"
+                  value={formatTrack(tr)}
+                  onChange={(e) => {
+                    const next = [...colTracks];
+                    next[idx] = parseTrackInput(tr, e.target.value);
+                    updateColTracks(next);
+                  }}
+                  className="w-10 bg-transparent text-center font-mono text-[11px] outline-none"
+                />
+                {colTracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeColumnTrack(idx)}
+                    className="ml-0.5 text-[var(--text-3)] hover:text-red-500 cursor-pointer leading-none"
+                    title="Remove column"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <ScrubbableNumberInput
-            label="Row gap"
-            value={rGap}
-            min={0}
-            onCommit={(v) => patchNodeLayout?.(node.id, { rowGap: v, gap: v })}
-            labelClassName="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium cursor-ew-resize hover:text-[var(--text-1)] shrink-0"
-            inputClassName="w-full text-right text-xs font-medium text-[var(--text-1)] bg-transparent outline-none"
-          />
-        </div>
-      </div>
 
-      {/* Align Items & Justify Items */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Align items</label>
-          <select
-            value={layout.alignItems || "stretch"}
-            onChange={(e) => patchNodeLayout?.(node.id, { alignItems: e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="stretch">stretch</option>
-            <option value="start">start</option>
-            <option value="center">center</option>
-            <option value="end">end</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Justify items</label>
-          <select
-            value={layout.justifyItems || "stretch"}
-            onChange={(e) => patchNodeLayout?.(node.id, { justifyItems: e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="stretch">stretch</option>
-            <option value="start">start</option>
-            <option value="center">center</option>
-            <option value="end">end</option>
-          </select>
+        <div className="flex items-start gap-2">
+          <span className="w-[46px] shrink-0 pt-1 text-[11px] text-[var(--text-2)]">
+            Rows
+          </span>
+          <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1">
+            {rowTracks.map((tr, idx) => (
+              <div
+                key={tr.id || idx}
+                className="flex items-center h-6 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[var(--text-1)] focus-within:border-[var(--accent)]"
+              >
+                <input
+                  type="text"
+                  value={formatTrack(tr)}
+                  onChange={(e) => {
+                    const next = [...rowTracks];
+                    next[idx] = parseTrackInput(tr, e.target.value);
+                    updateRowTracks(next);
+                  }}
+                  className="w-10 bg-transparent text-center font-mono text-[11px] outline-none"
+                />
+                {rowTracks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeRowTrack(idx)}
+                    className="ml-0.5 text-[var(--text-3)] hover:text-red-500 cursor-pointer leading-none"
+                    title="Remove row"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -427,16 +530,46 @@ function GridItemControls({ node, patchNode }) {
     });
   };
 
+  const hasCustom = Boolean(
+    gl.gridColumnStart ||
+      gl.gridColumnEnd ||
+      gl.gridRowStart ||
+      gl.gridRowEnd ||
+      gl.alignSelf ||
+      gl.justifySelf,
+  );
+
+  const SELF_OPTIONS = [
+    { id: "auto", label: "Auto" },
+    { id: "start", label: "Start" },
+    { id: "center", label: "Center" },
+    { id: "end", label: "End" },
+    { id: "stretch", label: "Stretch" },
+  ];
+
   return (
     <div className="flex flex-col gap-2 mt-2 pt-2 border-t border-[var(--line)]/60">
-      <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-1)]">
-        <span>Grid Item Placement</span>
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-[var(--text-1)]">Grid item</span>
+        {hasCustom && (
+          <button
+            type="button"
+            onClick={() =>
+              patchNode?.(node.id, {
+                gridLayout: {},
+              })
+            }
+            className="text-[11px] text-[var(--text-2)] hover:text-[var(--text-1)] cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
       </div>
 
       {/* Column Start / End */}
       <div className="grid grid-cols-2 gap-1.5">
         <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <span className="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium shrink-0">Col start</span>
+          <span className="mr-1.5 text-[var(--text-2)] select-none text-[11px] shrink-0">Col</span>
           <input
             type="text"
             value={gl.gridColumnStart || ""}
@@ -446,11 +579,11 @@ function GridItemControls({ node, patchNode }) {
           />
         </div>
         <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <span className="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium shrink-0">Col end</span>
+          <span className="mr-1.5 text-[var(--text-2)] select-none text-[11px] shrink-0">Span</span>
           <input
             type="text"
             value={gl.gridColumnEnd || ""}
-            placeholder="span 1"
+            placeholder="1"
             onChange={(e) => patchGl({ gridColumnEnd: e.target.value.trim() || undefined })}
             className="w-full text-right text-xs font-medium text-[var(--text-1)] bg-transparent outline-none font-mono"
           />
@@ -460,7 +593,7 @@ function GridItemControls({ node, patchNode }) {
       {/* Row Start / End */}
       <div className="grid grid-cols-2 gap-1.5">
         <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <span className="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium shrink-0">Row start</span>
+          <span className="mr-1.5 text-[var(--text-2)] select-none text-[11px] shrink-0">Row</span>
           <input
             type="text"
             value={gl.gridRowStart || ""}
@@ -470,46 +603,67 @@ function GridItemControls({ node, patchNode }) {
           />
         </div>
         <div className="flex h-[var(--row-field-h)] items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 hover:border-[var(--text-2)] focus-within:ring-1 focus-within:ring-[var(--accent)] transition-colors">
-          <span className="mr-1.5 text-[var(--text-2)] select-none font-mono text-[10px] font-medium shrink-0">Row end</span>
+          <span className="mr-1.5 text-[var(--text-2)] select-none text-[11px] shrink-0">Span</span>
           <input
             type="text"
             value={gl.gridRowEnd || ""}
-            placeholder="span 1"
+            placeholder="1"
             onChange={(e) => patchGl({ gridRowEnd: e.target.value.trim() || undefined })}
             className="w-full text-right text-xs font-medium text-[var(--text-1)] bg-transparent outline-none font-mono"
           />
         </div>
       </div>
 
-      {/* Self Alignment */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Align self</label>
-          <select
-            value={gl.alignSelf || "auto"}
-            onChange={(e) => patchGl({ alignSelf: e.target.value === "auto" ? undefined : e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="auto">auto</option>
-            <option value="start">start</option>
-            <option value="center">center</option>
-            <option value="end">end</option>
-            <option value="stretch">stretch</option>
-          </select>
+      {/* Compact Self Alignment Segmented Bars */}
+      <div className="flex items-center gap-2">
+        <span className="w-[46px] shrink-0 text-[11px] text-[var(--text-2)]">Justify</span>
+        <div className="flex-1 flex h-[var(--row-field-h)] rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-0.5">
+          {SELF_OPTIONS.map((opt) => {
+            const active = (gl.justifySelf || "auto") === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() =>
+                  patchGl({ justifySelf: opt.id === "auto" ? undefined : opt.id })
+                }
+                className={`flex-1 rounded-[var(--radius-sm)] text-[10px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[var(--surface-hover)] text-[var(--text-1)] shadow-2xs"
+                    : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+                title={`Justify self: ${opt.label}`}
+              >
+                {opt.label.slice(0, 1)}
+              </button>
+            );
+          })}
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-[var(--text-2)] font-medium">Justify self</label>
-          <select
-            value={gl.justifySelf || "auto"}
-            onChange={(e) => patchGl({ justifySelf: e.target.value === "auto" ? undefined : e.target.value })}
-            className="h-[var(--row-field-h)] px-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] outline-none hover:border-[var(--text-2)] transition-colors cursor-pointer"
-          >
-            <option value="auto">auto</option>
-            <option value="start">start</option>
-            <option value="center">center</option>
-            <option value="end">end</option>
-            <option value="stretch">stretch</option>
-          </select>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="w-[46px] shrink-0 text-[11px] text-[var(--text-2)]">Align</span>
+        <div className="flex-1 flex h-[var(--row-field-h)] rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-0.5">
+          {SELF_OPTIONS.map((opt) => {
+            const active = (gl.alignSelf || "auto") === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() =>
+                  patchGl({ alignSelf: opt.id === "auto" ? undefined : opt.id })
+                }
+                className={`flex-1 rounded-[var(--radius-sm)] text-[10px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[var(--surface-hover)] text-[var(--text-1)] shadow-2xs"
+                    : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+                title={`Align self: ${opt.label}`}
+              >
+                {opt.label.slice(0, 1)}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

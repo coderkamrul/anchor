@@ -43,7 +43,9 @@ export async function GET() {
     }
 
     const rows = await d1Query(
-      `SELECT id, title, share, archived, swatch, updated_at
+      `SELECT id, title, share, archived, swatch, updated_at,
+              json_extract(doc, '$.thumbnail') AS thumbnail,
+              json_extract(doc, '$.thumbnailVersion') AS thumbnail_version
        FROM files
        WHERE owner_id = ?
        ORDER BY updated_at DESC`,

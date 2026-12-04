@@ -5127,23 +5127,33 @@ function ShaderSection({ node, tokens = [], patchNode }) {
   return (
     <Section title="Shader">
       <div className="flex flex-col gap-2">
-        <select
-          value={shader.preset ?? "custom"}
-          onChange={(e) => {
-            if (e.target.value !== "custom") {
-              setShader(applyShaderPreset(e.target.value));
-            }
-          }}
-          className={selectCls}
-          title="Preset"
-        >
-          {SHADER_PRESETS.map((p) => (
-            <option key={p.name} value={p.name}>
-              {p.name}
-            </option>
-          ))}
-          <option value="custom">Custom</option>
-        </select>
+        <div className="flex items-center gap-1.5">
+          <select
+            value={shader.preset ?? "custom"}
+            onChange={(e) => {
+              if (e.target.value !== "custom") {
+                setShader(applyShaderPreset(e.target.value));
+              }
+            }}
+            className={`${selectCls} min-w-0 flex-1`}
+            title="Preset"
+          >
+            {SHADER_PRESETS.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("canvastool:open-shader-modal"))}
+            className="h-7 shrink-0 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-[var(--type-micro)] font-medium text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            title="Open shader presets & gallery"
+          >
+            Gallery
+          </button>
+        </div>
         {colors.map((color, i) => (
           <div key={i} className="flex items-center gap-2">
             <span className="w-[52px] shrink-0 text-[var(--text-2)]">

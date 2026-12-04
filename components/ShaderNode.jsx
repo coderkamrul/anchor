@@ -180,6 +180,7 @@ export default function ShaderNode({ node, zoomOverride }) {
         style={{
           width: "100%",
           height: "100%",
+          borderRadius: "inherit",
           background: shaderFallbackCss(shader?.colors),
         }}
       />
@@ -188,7 +189,7 @@ export default function ShaderNode({ node, zoomOverride }) {
   return (
     <canvas
       ref={canvasRef}
-      style={{ display: "block", width: "100%", height: "100%" }}
+      style={{ display: "block", width: "100%", height: "100%", borderRadius: "inherit" }}
     />
   );
 }

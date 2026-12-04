@@ -40,6 +40,11 @@ import UpgradeDialog from "./UpgradeDialog";
 import ConnectAgentModal from "./ConnectAgentModal";
 import AddSvgModal from "./AddSvgModal";
 import ShaderModal from "./ShaderModal";
+import AiCreateButtons, {
+  AiChatFloating,
+  AiChatSidebar,
+  AiSettingsHost,
+} from "./AiCreate";
 import { useCollab } from "./Collab";
 import Inspector from "./Inspector";
 import ThemePanel from "./ThemePanel";
@@ -59,7 +64,11 @@ import {
   saveVersions,
   updateFileMeta,
 } from "@/lib/persistence";
-import { captureCanvasThumbnail } from "@/lib/thumbnail";
+import {
+  THUMBNAIL_VERSION,
+  captureCanvasThumbnail,
+  isUsableCapturedThumbnail,
+} from "@/lib/thumbnail";
 import { shouldAutoVersion, versionTitle } from "@/lib/versions";
 import { planOf } from "@/lib/plans";
 import {
@@ -2553,37 +2562,16 @@ function ToolButtons() {
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event("canvastool:open-shader-modal"))}
-          className="relative w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer overflow-hidden ring-1 ring-white/25 shadow-[0_2px_10px_rgba(99,91,255,0.32)] hover:shadow-[0_4px_16px_rgba(99,91,255,0.5)] hover:scale-[1.06] active:scale-95"
-          style={{
-            background:
-              "radial-gradient(circle at 20% 20%, #00D4FF 0%, rgba(0,212,255,0) 55%), radial-gradient(circle at 85% 80%, #FF7AE5 0%, rgba(255,122,229,0) 60%), linear-gradient(135deg, #4F46E5 0%, #7C3AED 55%, #EC4899 100%)",
-          }}
+          className={`${btnBase} ${inactiveCls}`}
           title="Shaders & Gradients Studio"
         >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/25 to-white/40 opacity-80 group-hover:opacity-100 transition-opacity"
-          />
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            className="relative z-10 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
-          >
-            <path
-              d="M12 2.5L14.3 9.7L21.5 12L14.3 14.3L12 21.5L9.7 14.3L2.5 12L9.7 9.7L12 2.5Z"
-              fill="currentColor"
-              fillOpacity="0.92"
-            />
-            <circle cx="18.5" cy="5.5" r="1.4" fill="currentColor" fillOpacity="0.85" />
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 2L2 12l10 10 10-10L12 2z" />
+            <path d="M12 7L7 12l5 5 5-5-5-5z" />
           </svg>
         </button>
         <div className={tooltipCls}>
-          <span className="font-medium">Shaders & Gradients</span>
-          <span className="rounded bg-[var(--accent)]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--accent)]">
-            Studio
-          </span>
+          <span>Shaders & Gradients</span>
         </div>
       </div>
 
@@ -2629,6 +2617,9 @@ function ToolButtons() {
           <span className={keyCls}>⌥V</span>
         </div>
       </div>
+
+      {/* 11. AI Assistant */}
+      <AiCreateButtons />
     </>
   );
 }
@@ -2845,6 +2836,7 @@ const triggerImmediateSave = async (fileId) => {
       if (snap) {
         thumbnail = snap;
         s.doc.thumbnail = snap;
+        s.doc.thumbnailVersion = THUMBNAIL_VERSION;
       }
     } catch (snapErr) {
       console.warn("canvas-tool: thumbnail snapshot skipped", snapErr);
@@ -3390,11 +3382,12 @@ export default function EditorShell({ fileId }) {
         setTimeout(async () => {
           if (cancelled) return;
           const st = useEditorStore.getState();
-          if (!st.doc?.thumbnail) {
+          if (!isUsableCapturedThumbnail(st.doc?.thumbnail, st.doc?.thumbnailVersion || 0)) {
             try {
               const snap = await captureCanvasThumbnail(st.doc, st.activePageId);
               if (snap && !cancelled) {
                 st.doc.thumbnail = snap;
+                st.doc.thumbnailVersion = THUMBNAIL_VERSION;
                 await saveFile(fileId, st.doc);
                 await updateFileMeta(fileId, { thumbnail: snap });
               }
@@ -3552,18 +3545,25 @@ export default function EditorShell({ fileId }) {
           </div>
         )}
 
-        {/* Right sidebar overlapping over canvas */}
-        {uiMode !== "hidden" && (
-          <div className="pointer-events-auto absolute right-0 top-0 bottom-0 z-20 shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
-            <RightSidebar
-              previewing={previewing}
-              fileId={fileId}
-              meta={meta}
-              setMeta={setMeta}
-            />
+        {/* Right sidebar & stacked AI chat sidebar overlapping over canvas */}
+        <div className="pointer-events-none absolute right-0 top-0 bottom-0 z-20 flex h-full">
+          {uiMode !== "hidden" && (
+            <div className="pointer-events-auto h-full shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
+              <RightSidebar
+                previewing={previewing}
+                fileId={fileId}
+                meta={meta}
+                setMeta={setMeta}
+              />
+            </div>
+          )}
+          <div className="pointer-events-auto h-full shadow-[-2px_0_8px_rgba(0,0,0,0.06)]">
+            <AiChatSidebar />
           </div>
-        )}
+        </div>
       </div>
+      <AiChatFloating />
+      <AiSettingsHost />
       <ToastView />
       <HotkeysDialog
         isOpen={hotkeysOpen}

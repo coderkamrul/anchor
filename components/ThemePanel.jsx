@@ -17,7 +17,7 @@
  *   - Color Value input with embedded swatch, hex input, 100% opacity, and 4-dots variable button.
  *   - ThemeColorPopover matches the exact width of the Color Value input.
  */
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import {
   Search,
   Plus,
@@ -359,6 +359,30 @@ export default function ThemePanel({ sidebarWidth = 240, tokens: propTokens }) {
     return () => window.removeEventListener("mousedown", handleOutsideClick);
   }, [isAddMenuOpen, valueDropdownOpen]);
 
+  // Clamp the floating token editor inside viewport bounds whenever it opens,
+  // switches token type, or the window resizes.
+  useLayoutEffect(() => {
+    if (!editingToken || typeof window === "undefined") return;
+    const clampToViewport = () => {
+      const el = editorRef.current;
+      if (!el) return;
+      const pad = 12;
+      const measuredH = el.offsetHeight || 360;
+      const measuredW = el.offsetWidth || 300;
+      const maxTop = Math.max(pad, window.innerHeight - measuredH - pad);
+      const maxLeft = Math.max(pad, window.innerWidth - measuredW - pad);
+      setEditorPos((prev) => {
+        const nextTop = Math.max(pad, Math.min(maxTop, prev.top));
+        const nextLeft = Math.max(pad, Math.min(maxLeft, prev.left));
+        if (nextTop === prev.top && nextLeft === prev.left) return prev;
+        return { top: nextTop, left: nextLeft };
+      });
+    };
+    clampToViewport();
+    window.addEventListener("resize", clampToViewport);
+    return () => window.removeEventListener("resize", clampToViewport);
+  }, [editingToken]);
+
   const handleCreateToken = (type = "color") => {
     setIsAddMenuOpen(false);
     const existingCount = tokens.filter((t) => t.type === type).length;
@@ -423,8 +447,8 @@ export default function ThemePanel({ sidebarWidth = 240, tokens: propTokens }) {
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const isColorToken = isColor || item.type === "color";
-          const estimatedH = isColorToken ? 360 : 255;
-          const maxTop = window.innerHeight - estimatedH - 12;
+          const estimatedH = isColorToken ? 390 : item.type === "fontFamily" ? 365 : 340;
+          const maxTop = Math.max(12, window.innerHeight - estimatedH - 12);
           const top = Math.max(12, Math.min(maxTop, rect.top));
           setEditorPos({ top, left: sidebarWidth + 8 });
           setEditingToken(item);
@@ -648,124 +672,127 @@ export default function ThemePanel({ sidebarWidth = 240, tokens: propTokens }) {
             style={{ left: `${editorPos.left}px`, top: `${editorPos.top}px`, width: "300px" }}
             className="fixed z-50 flex flex-col gap-2.5 rounded-2xl border border-[#D4D4D8] dark:border-[var(--line)] bg-[#F4F4F5] dark:bg-[var(--surface-content)] p-3 text-xs text-[#18181B] dark:text-[var(--text-1)] shadow-2xl animate-in fade-in zoom-in-95 duration-100 font-sans"
           >
-            {/* Header with Category Tab & User's exact Header SVGs */}
-            <div className="flex items-center justify-between pb-0.5">
-              <span className="rounded-t-md bg-white dark:bg-[var(--surface-hover)] px-3 py-1 font-medium text-xs text-[#18181B] dark:text-[var(--text-1)] border-t border-l border-r border-[#E4E4E7] dark:border-[var(--line)] shadow-2xs">
-                {editingToken.type === "color" ? "Color" : TYPE_LABELS[editingToken.type] || editingToken.type}
-              </span>
-              <div className="grow" />
-              <div className="flex items-center gap-1 text-[#71717A] dark:text-[var(--text-2)]">
-                {/* Duplicate button */}
-                <button
-                  type="button"
-                  onClick={handleDuplicateToken}
-                  className="rounded p-1 hover:bg-[#E0E0E2] dark:hover:bg-[var(--surface-hover)] hover:text-[#18181B] dark:hover:text-[var(--text-1)] transition-colors cursor-pointer"
-                  title="Duplicate token"
-                >
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-                    <path d="M4.5 0C3.67156 -3.62122e-08 3 0.67157 3 1.5L3 3H4V1.5C4 1.22386 4.22386 1 4.5 1L10.5 1C10.7761 1 11 1.22386 11 1.5V7.5C11 7.77614 10.7761 8 10.5 8H9V4.5C9 3.67158 8.32847 3 7.5 3L1.5 3C0.6717 3 2.9848e-07 3.67158 2.62268e-07 4.5L0 10.5C-3.62105e-08 11.3284 0.6717 12 1.5 12H7.5C8.32847 12 9 11.3284 9 10.5V9H10.5C11.3284 9 12 8.3284 12 7.5V1.5C12 0.67157 11.3284 2.9848e-07 10.5 2.62268e-07L4.5 0ZM7.5 4C7.77618 4 8 4.22386 8 4.5V10.5C8 10.7761 7.77618 11 7.5 11H1.5C1.2239 11 1 10.7761 1 10.5L1 4.5C1 4.22386 1.2239 4 1.5 4L7.5 4Z"></path>
-                    <path d="M4.5 5.5V7.5M4.5 9.5V7.5M4.5 7.5H2.5M4.5 7.5H6.5" stroke="currentColor" fill="none"></path>
-                  </svg>
-                </button>
-                {/* Delete button */}
-                <button
-                  type="button"
-                  onClick={handleDeleteToken}
-                  className="rounded p-1 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                  title="Delete token"
-                >
-                  <svg width="11" height="12" viewBox="0 0 11 12" fill="none" stroke="currentColor" strokeLinecap="round">
-                    <path d="M0 2.5H1.5M11 2.5H9.5M3 2.5L3.72361 1.05279C3.893 0.714002 4.23926 0.5 4.61803 0.5L6.38197 0.5C6.76074 0.5 7.107 0.714002 7.27639 1.05279L8 2.5M3 2.5H8M3 2.5H1.5M8 2.5H9.5M9.5 2.5L9.05247 10.5555C9.02303 11.0854 8.58475 11.5 8.05401 11.5H2.94599C2.41525 11.5 1.97697 11.0854 1.94753 10.5555L1.5 2.5"></path>
-                  </svg>
-                </button>
-                {/* Close button */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditingToken(null);
-                    setColorPickerOpen(false);
-                    setAliasDropdownOpen(false);
-                    setValueDropdownOpen(false);
-                  }}
-                  className="rounded p-1 hover:bg-[#E0E0E2] dark:hover:bg-[var(--surface-hover)] hover:text-[#18181B] dark:hover:text-[var(--text-1)] transition-colors cursor-pointer"
-                  title="Close editor"
-                >
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeLinecap="round">
-                    <path d="M0.465332 0.46447L4.00087 4M4.00087 4L7.53641 7.5355M4.00087 4L7.53641 0.46447M4.00087 4L0.465332 7.5355" vectorEffect="non-scaling-stroke"></path>
-                  </svg>
-                </button>
+            {/* Connected Chrome-Style Category Tab + Live Preview Card */}
+            <div className="flex flex-col">
+              {/* Header Row — tab sits flush on top edge of preview box */}
+              <div className="flex items-end justify-between">
+                <span className="relative z-10 -mb-px rounded-t-lg bg-white dark:bg-[var(--surface-content)] px-3 py-1.5 font-medium text-xs text-[#18181B] dark:text-[var(--text-1)] border-t border-l border-r border-[#E4E4E7] dark:border-[var(--line)]">
+                  {editingToken.type === "color" ? "Color" : TYPE_LABELS[editingToken.type] || editingToken.type}
+                </span>
+                <div className="grow" />
+                <div className="flex items-center gap-1 pb-1.5 text-[#71717A] dark:text-[var(--text-2)]">
+                  {/* Duplicate button */}
+                  <button
+                    type="button"
+                    onClick={handleDuplicateToken}
+                    className="rounded p-1 hover:bg-[#E0E0E2] dark:hover:bg-[var(--surface-hover)] hover:text-[#18181B] dark:hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                    title="Duplicate token"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+                      <path d="M4.5 0C3.67156 -3.62122e-08 3 0.67157 3 1.5L3 3H4V1.5C4 1.22386 4.22386 1 4.5 1L10.5 1C10.7761 1 11 1.22386 11 1.5V7.5C11 7.77614 10.7761 8 10.5 8H9V4.5C9 3.67158 8.32847 3 7.5 3L1.5 3C0.6717 3 2.9848e-07 3.67158 2.62268e-07 4.5L0 10.5C-3.62105e-08 11.3284 0.6717 12 1.5 12H7.5C8.32847 12 9 11.3284 9 10.5V9H10.5C11.3284 9 12 8.3284 12 7.5V1.5C12 0.67157 11.3284 2.9848e-07 10.5 2.62268e-07L4.5 0ZM7.5 4C7.77618 4 8 4.22386 8 4.5V10.5C8 10.7761 7.77618 11 7.5 11H1.5C1.2239 11 1 10.7761 1 10.5L1 4.5C1 4.22386 1.2239 4 1.5 4L7.5 4Z"></path>
+                      <path d="M4.5 5.5V7.5M4.5 9.5V7.5M4.5 7.5H2.5M4.5 7.5H6.5" stroke="currentColor" fill="none"></path>
+                    </svg>
+                  </button>
+                  {/* Delete button */}
+                  <button
+                    type="button"
+                    onClick={handleDeleteToken}
+                    className="rounded p-1 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    title="Delete token"
+                  >
+                    <svg width="11" height="12" viewBox="0 0 11 12" fill="none" stroke="currentColor" strokeLinecap="round">
+                      <path d="M0 2.5H1.5M11 2.5H9.5M3 2.5L3.72361 1.05279C3.893 0.714002 4.23926 0.5 4.61803 0.5L6.38197 0.5C6.76074 0.5 7.107 0.714002 7.27639 1.05279L8 2.5M3 2.5H8M3 2.5H1.5M8 2.5H9.5M9.5 2.5L9.05247 10.5555C9.02303 11.0854 8.58475 11.5 8.05401 11.5H2.94599C2.41525 11.5 1.97697 11.0854 1.94753 10.5555L1.5 2.5"></path>
+                    </svg>
+                  </button>
+                  {/* Close button */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingToken(null);
+                      setColorPickerOpen(false);
+                      setAliasDropdownOpen(false);
+                      setValueDropdownOpen(false);
+                    }}
+                    className="rounded p-1 hover:bg-[#E0E0E2] dark:hover:bg-[var(--surface-hover)] hover:text-[#18181B] dark:hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                    title="Close editor"
+                  >
+                    <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeLinecap="round">
+                      <path d="M0.465332 0.46447L4.00087 4M4.00087 4L7.53641 7.5355M4.00087 4L7.53641 0.46447M4.00087 4L0.465332 7.5355" vectorEffect="non-scaling-stroke"></path>
+                    </svg>
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* Big Live Preview Box */}
-            {editingToken.type === "color" ? (
-              <div
-                onClick={() => setColorPickerOpen((prev) => !prev)}
-                style={{ backgroundColor: String(editingToken.value) }}
-                className="h-36 w-full rounded-xl border border-black/10 dark:border-[var(--line)] shadow-2xs cursor-pointer hover:ring-2 hover:ring-[#0D99FF] transition-all"
-                title="Click to toggle color picker"
-              />
-            ) : editingToken.type === "fontSize" ? (
-              <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
-                <span
-                  style={{ fontSize: `${Math.min(54, Math.max(11, Number(editingToken.value) || 16))}px` }}
-                  className="text-[#18181B] dark:text-[var(--text-1)] font-sans font-medium select-none truncate"
-                >
-                  Quick brown fox
-                </span>
-              </div>
-            ) : editingToken.type === "letterSpacing" ? (
-              <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
-                <span
-                  style={{ letterSpacing: String(editingToken.value) }}
-                  className="text-2xl text-[#18181B] dark:text-[var(--text-1)] font-sans font-medium select-none truncate"
-                >
-                  Quick brown fox
-                </span>
-              </div>
-            ) : editingToken.type === "fontFamily" ? (
-              <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
-                <span
-                  style={{ fontFamily: String(editingToken.value) }}
-                  className="text-2xl text-[#18181B] dark:text-[var(--text-1)] font-medium select-none truncate"
-                >
-                  Quick brown fox
-                </span>
-              </div>
-            ) : editingToken.type === "fontWeight" ? (
-              <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
-                <span
-                  style={{ fontWeight: editingToken.value }}
-                  className="text-2xl text-[#18181B] dark:text-[var(--text-1)] select-none truncate"
-                >
-                  Quick brown fox
-                </span>
-              </div>
-            ) : editingToken.type === "lineHeight" ? (
-              <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
-                <span
-                  style={{ lineHeight: String(editingToken.value).includes("%") ? editingToken.value : `${editingToken.value}%` }}
-                  className="text-base text-[#18181B] dark:text-[var(--text-1)] font-medium select-none text-center"
-                >
-                  Quick brown fox<br />jumps over lazy dog
-                </span>
-              </div>
-            ) : editingToken.type === "opacity" ? (
-              <div className="flex h-36 w-full items-center justify-center rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-[#1F1F1F]">
-                <span
-                  style={{ opacity: (parseFloat(editingToken.value) || 100) / 100 }}
-                  className="font-mono text-3xl font-bold text-white select-none"
-                >
-                  {String(editingToken.value).replace("%", "")}%
-                </span>
-              </div>
-            ) : (
-              /* radius, breakpoint, spacing, container: Big centered light gray text matching Image 8 */
-              <div className="flex h-36 w-full items-center justify-center rounded-xl border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] font-mono text-[32px] text-zinc-300 dark:text-zinc-600 select-none">
-                {String(editingToken.value).replace(/\s*px$/i, "")}&thinsp;px
-              </div>
-            )}
+              {/* Big Live Preview Box flush under tab */}
+              {editingToken.type === "color" ? (
+                <div
+                  onClick={() => setColorPickerOpen((prev) => !prev)}
+                  style={{ backgroundColor: String(editingToken.value) }}
+                  className="h-36 w-full rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] shadow-2xs cursor-pointer hover:ring-2 hover:ring-[#0D99FF] transition-all"
+                  title="Click to toggle color picker"
+                />
+              ) : editingToken.type === "fontSize" ? (
+                <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
+                  <span
+                    style={{ fontSize: `${Math.min(54, Math.max(11, Number(editingToken.value) || 16))}px` }}
+                    className="text-[#18181B] dark:text-[var(--text-1)] font-sans font-medium select-none truncate"
+                  >
+                    Quick brown fox
+                  </span>
+                </div>
+              ) : editingToken.type === "letterSpacing" ? (
+                <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
+                  <span
+                    style={{ letterSpacing: String(editingToken.value) }}
+                    className="text-2xl text-[#18181B] dark:text-[var(--text-1)] font-sans font-medium select-none truncate"
+                  >
+                    Quick brown fox
+                  </span>
+                </div>
+              ) : editingToken.type === "fontFamily" ? (
+                <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
+                  <span
+                    style={{ fontFamily: String(editingToken.value) }}
+                    className="text-2xl text-[#18181B] dark:text-[var(--text-1)] font-medium select-none truncate"
+                  >
+                    Quick brown fox
+                  </span>
+                </div>
+              ) : editingToken.type === "fontWeight" ? (
+                <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
+                  <span
+                    style={{ fontWeight: editingToken.value }}
+                    className="text-2xl text-[#18181B] dark:text-[var(--text-1)] select-none truncate"
+                  >
+                    Quick brown fox
+                  </span>
+                </div>
+              ) : editingToken.type === "lineHeight" ? (
+                <div className="flex h-36 w-full items-center justify-center overflow-hidden rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] p-3 text-center">
+                  <span
+                    style={{ lineHeight: String(editingToken.value).includes("%") ? editingToken.value : `${editingToken.value}%` }}
+                    className="text-base text-[#18181B] dark:text-[var(--text-1)] font-medium select-none text-center"
+                  >
+                    Quick brown fox<br />jumps over lazy dog
+                  </span>
+                </div>
+              ) : editingToken.type === "opacity" ? (
+                <div className="flex h-36 w-full items-center justify-center rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-[#1F1F1F]">
+                  <span
+                    style={{ opacity: (parseFloat(editingToken.value) || 100) / 100 }}
+                    className="font-mono text-3xl font-bold text-white select-none"
+                  >
+                    {String(editingToken.value).replace("%", "")}%
+                  </span>
+                </div>
+              ) : (
+                /* radius, breakpoint, spacing, container: Big centered light gray text */
+                <div className="flex h-36 w-full items-center justify-center rounded-b-xl rounded-tr-xl rounded-tl-none border border-[#E4E4E7] dark:border-[var(--line)] bg-white dark:bg-[var(--surface-content)] font-mono text-[32px] text-zinc-300 dark:text-zinc-600 select-none">
+                  {String(editingToken.value).replace(/\s*px$/i, "")}&thinsp;px
+                </div>
+              )}
+            </div>
 
             {/* Name Input */}
             <div className="flex items-center gap-2">
@@ -1213,9 +1240,12 @@ export default function ThemePanel({ sidebarWidth = 240, tokens: propTokens }) {
               position={{
                 exactLeft:
                   typeof window !== "undefined" && editorPos.left + 300 + 8 + 440 > window.innerWidth
-                    ? Math.max(10, editorPos.left - 440 - 8)
+                    ? Math.max(12, editorPos.left - 440 - 8)
                     : editorPos.left + 300 + 8,
-                exactTop: editorPos.top,
+                exactTop:
+                  typeof window !== "undefined"
+                    ? Math.max(12, Math.min(window.innerHeight - 460 - 12, editorPos.top))
+                    : editorPos.top,
               }}
               ignoreClickRef={editorRef}
             />

@@ -22,6 +22,7 @@ import {
   buildGradientCss,
   buildRadiusCss,
   buildShadowCss,
+  cssColor,
   resolvePaint,
   resolvePaintColor,
 } from "@/lib/model";
@@ -1643,13 +1644,19 @@ export default function CanvasNode({
     }
   }
 
+  const isNodeHidden = Boolean(
+    node.hidden ||
+    node.style?.opacity === 0 ||
+    node.rawStyle?.display === "none" ||
+    node.rawStyle?.visibility === "hidden"
+  );
   const common = {
     ...box,
     ...styleProps(node, tokens),
     userSelect: "none",
     boxSizing: "border-box",
     ...(node.clipContent || node.style?.overflow === "hidden" ? { overflow: "hidden" } : {}),
-    ...(node.hidden || node.style?.opacity === 0 ? { display: "none" } : {}),
+    ...(isNodeHidden ? { display: "none" } : {}),
     ...(node.locked ? { pointerEvents: "none" } : {}),
   };
   // Canvas elements must never display internal scrollbars
@@ -1838,16 +1845,16 @@ export default function CanvasNode({
       return null;
     };
 
-    const isNodeHidden = Boolean(
-      node.hidden ||
-      node.style?.opacity === 0 ||
-      common.display === "none" ||
-      node.rawStyle?.display === "none" ||
-      node.rawStyle?.visibility === "hidden"
-    );
     const markup = node.svgOuterHtml || node.svgMarkup || node.rawSvg;
-    const svgColor = node.color || node.style?.color || "currentColor";
-    const svgFill = node.fill || node.style?.fill || "currentColor";
+    const svgColor =
+      node.color ||
+      node.style?.color ||
+      resolvePaintColor(node.style?.fill, tokens) ||
+      "currentColor";
+    const svgFill =
+      (typeof node.fill === "string" ? node.fill : null) ||
+      resolvePaintColor(node.style?.fill, tokens) ||
+      "currentColor";
 
     body = (
       <div
@@ -1915,12 +1922,16 @@ export default function CanvasNode({
       </div>
     );
   } else if (node.type === "shader") {
-    // M5: the WebGL island. The wrapper div carries every generic style
-    // prop (opacity, blend, shadows, filters, radius via `common`);
-    // ShaderNode paints the box itself with our mesh-gradient shader —
-    // or a CSS gradient composite when WebGL is unavailable.
+    // M5: the WebGL island. Clip the WebGL canvas child when radius is applied
+    // so rounded shader boxes round cleanly at any radius.
     body = (
-      <div data-node-id={node.id} style={common}>
+      <div
+        data-node-id={node.id}
+        style={{
+          ...common,
+          overflow: "hidden",
+        }}
+      >
         <ShaderNode node={node} />
       </div>
     );
@@ -2051,14 +2062,6 @@ export default function CanvasNode({
         );
       }
     }
-
-    const isNodeHidden = Boolean(
-      node.hidden ||
-      node.style?.opacity === 0 ||
-      common.display === "none" ||
-      node.rawStyle?.display === "none" ||
-      node.rawStyle?.visibility === "hidden"
-    );
 
     body = (
       <div

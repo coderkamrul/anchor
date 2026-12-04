@@ -40,7 +40,12 @@ import {
   updateFileMeta,
 } from "@/lib/persistence";
 import { resolvePaint, resolvePaintColor } from "@/lib/model";
-import { computeAccurateNodeRect, computePageUnionBounds } from "@/lib/thumbnail";
+import { shaderFallbackCss } from "@/components/ShaderNode";
+import {
+  computeAccurateNodeRect,
+  computePageUnionBounds,
+  isUsableCapturedThumbnail,
+} from "@/lib/thumbnail";
 import { cleanAndNormalizeHtml } from "@/lib/richtext";
 import { useDashboard } from "./DashboardShell";
 
@@ -148,18 +153,23 @@ const ALIGN_MAP = {
   stretch: "stretch",
 };
 
-function MiniNode({ id, nodes, tokens, assets }) {
+function MiniNode({ id, nodes, tokens, assets, isRootPreview = false }) {
   const node = nodes[id];
   if (!node || node.hidden || node.visible === false || node.style?.opacity === 0) {
     return null;
   }
 
-  const bgStyle = fillProps(node, tokens, assets);
+  const bgStyle =
+    node.type === "shader"
+      ? { background: shaderFallbackCss(node.shader?.colors) }
+      : fillProps(node, tokens, assets);
   const isFlex = node.layout?.mode === "flex";
+  const isGrid = node.layout?.mode === "grid";
   const isAbs = Boolean(node.position?.absolute);
 
-  const posStyle =
-    isAbs || !isFlex
+  const posStyle = isRootPreview
+    ? { position: "relative", width: "100%", height: "100%" }
+    : isAbs || (!isFlex && !isGrid)
       ? {
           position: isAbs ? "absolute" : node.parentId ? "absolute" : "relative",
           left: `${node.position?.x ?? node.x ?? 0}px`,
@@ -168,20 +178,22 @@ function MiniNode({ id, nodes, tokens, assets }) {
       : { position: "relative" };
 
   const sizeStyle = {};
-  if (node.size?.w?.kind === "fixed" && node.size.w.px != null) {
-    sizeStyle.width = `${node.size.w.px}px`;
-  } else if (node.size?.w?.kind === "fill") {
-    sizeStyle.width = "100%";
-  } else if (node.w) {
-    sizeStyle.width = `${node.w}px`;
-  }
+  if (!isRootPreview) {
+    if (node.size?.w?.kind === "fixed" && node.size.w.px != null) {
+      sizeStyle.width = `${node.size.w.px}px`;
+    } else if (node.size?.w?.kind === "fill") {
+      sizeStyle.width = "100%";
+    } else if (node.w) {
+      sizeStyle.width = `${node.w}px`;
+    }
 
-  if (node.size?.h?.kind === "fixed" && node.size.h.px != null) {
-    sizeStyle.height = `${node.size.h.px}px`;
-  } else if (node.size?.h?.kind === "fill") {
-    sizeStyle.height = "100%";
-  } else if (node.h) {
-    sizeStyle.height = `${node.h}px`;
+    if (node.size?.h?.kind === "fixed" && node.size.h.px != null) {
+      sizeStyle.height = `${node.size.h.px}px`;
+    } else if (node.size?.h?.kind === "fill") {
+      sizeStyle.height = "100%";
+    } else if (node.h) {
+      sizeStyle.height = `${node.h}px`;
+    }
   }
 
   const mar = node.layout?.margin || node.margin;
@@ -193,6 +205,15 @@ function MiniNode({ id, nodes, tokens, assets }) {
         marginLeft: `${mar.l ?? mar.h ?? 0}px`,
       }
     : {};
+
+  const gridCols = Array.isArray(node.layout?.grid?.columns)
+    ? node.layout.grid.columns.map((c) => c?.size || "1fr").join(" ")
+    : node.layout?.columns
+      ? `repeat(${node.layout.columns}, minmax(0, 1fr))`
+      : "repeat(2, minmax(0, 1fr))";
+  const gridRows = Array.isArray(node.layout?.grid?.rows)
+    ? node.layout.grid.rows.map((r) => r?.size || "auto").join(" ")
+    : undefined;
 
   const flexStyle = isFlex
     ? {
@@ -207,7 +228,19 @@ function MiniNode({ id, nodes, tokens, assets }) {
         paddingBottom: `${node.layout.padding?.b ?? node.layout.padding?.v ?? 0}px`,
         paddingLeft: `${node.layout.padding?.l ?? node.layout.padding?.h ?? 0}px`,
       }
-    : {};
+    : isGrid
+      ? {
+          display: "grid",
+          gridTemplateColumns: gridCols,
+          ...(gridRows ? { gridTemplateRows: gridRows } : {}),
+          columnGap: `${node.layout.grid?.colGap ?? node.layout.gap ?? 0}px`,
+          rowGap: `${node.layout.grid?.rowGap ?? node.layout.gap ?? 0}px`,
+          paddingTop: `${node.layout.padding?.t ?? node.layout.padding?.v ?? 0}px`,
+          paddingRight: `${node.layout.padding?.r ?? node.layout.padding?.h ?? 0}px`,
+          paddingBottom: `${node.layout.padding?.b ?? node.layout.padding?.v ?? 0}px`,
+          paddingLeft: `${node.layout.padding?.l ?? node.layout.padding?.h ?? 0}px`,
+        }
+      : {};
 
   const radii = node.style?.radii;
   const radius = radii
@@ -452,7 +485,7 @@ function DocumentThumbnailPreview({ page, nodes, tokens, assets }) {
     );
   }
 
-  const pad = boxSize.w < 100 ? 6 : 24;
+  const pad = boxSize.w < 100 ? 6 : 16;
   const availW = Math.max(24, boxSize.w - pad);
   const availH = Math.max(20, boxSize.h - pad);
   const scale = Math.min(availW / bounds.w, availH / bounds.h);
@@ -462,7 +495,7 @@ function DocumentThumbnailPreview({ page, nodes, tokens, assets }) {
     <div
       ref={hostRef}
       style={pageBg ? { backgroundColor: pageBg } : undefined}
-      className="relative h-full w-full overflow-hidden flex items-center justify-center pointer-events-none select-none"
+      className="relative h-full w-full overflow-hidden flex items-center justify-center bg-[#EBEBED] dark:bg-[#2C2C30] pointer-events-none select-none"
     >
       <div
         style={{
@@ -489,12 +522,18 @@ function DocumentThumbnailPreview({ page, nodes, tokens, assets }) {
                 width: `${r.w}px`,
                 height: `${r.h}px`,
                 boxShadow:
-                  "0 10px 28px -6px rgba(0, 0, 0, 0.16), 0 2px 8px -2px rgba(0, 0, 0, 0.08)",
-                borderRadius: n.style?.radius ? `${n.style.radius}px` : "6px",
+                  "0 10px 28px -6px rgba(0, 0, 0, 0.22), 0 2px 8px -2px rgba(0, 0, 0, 0.1)",
+                borderRadius: n.style?.radius ? `${n.style.radius}px` : "4px",
                 overflow: "hidden",
               }}
             >
-              <MiniNode id={id} nodes={nodes} tokens={tokens} assets={assets} />
+              <MiniNode
+                id={id}
+                nodes={nodes}
+                tokens={tokens}
+                assets={assets}
+                isRootPreview
+              />
             </div>
           );
         })}
@@ -506,66 +545,24 @@ function DocumentThumbnailPreview({ page, nodes, tokens, assets }) {
 export function RealCanvasThumbnail({ file, doc }) {
   const title = (file?.title || "").toLowerCase();
   const isScratch = file?.isScratchpad || title.includes("scratchpad");
+  const hasDocNodes = Boolean(
+    doc && doc.pages && doc.pages[0] && (doc.pages[0].rootNodeIds?.length || 0) > 0,
+  );
 
   const thumbnail = file?.thumbnail || doc?.thumbnail;
-  if (thumbnail) {
+  const thumbValid = isUsableCapturedThumbnail(thumbnail, doc?.thumbnailVersion || file?.thumbnailVersion || 0);
+  if (thumbnail && thumbValid) {
     return (
-      <div className="relative h-full w-full flex items-center justify-center p-2.5 overflow-hidden pointer-events-none select-none">
-        <div className="h-full w-full overflow-hidden rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] shadow-[0_2px_8px_rgba(0,0,0,0.06)]">
-          <img
-            src={thumbnail}
-            alt={file?.title || "Document preview"}
-            className="w-full h-full object-cover"
-            loading="lazy"
-          />
-        </div>
-      </div>
+      <img
+        src={thumbnail}
+        alt={file?.title || "Document preview"}
+        className="h-full w-full object-cover object-top pointer-events-none select-none"
+        loading="lazy"
+      />
     );
   }
 
-  if (isScratch) {
-    return (
-      <div className="relative h-full w-full flex items-center justify-center p-3 pointer-events-none">
-        <div className="w-[82%] h-[78%] rounded-lg bg-white dark:bg-[#19191B] border border-[#E4E4E7] dark:border-[#27272A] p-3 flex flex-col justify-between shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-          <div className="space-y-1.5">
-            <div className="h-1.5 w-1/2 rounded-full bg-[#E4E4E7] dark:bg-[#2E2E32]" />
-            <div className="h-1.5 w-3/4 rounded-full bg-[#F4F4F5] dark:bg-[#232325]" />
-          </div>
-          <div className="flex items-center gap-1.5 text-[#737373] dark:text-[#85858B]">
-            <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span className="text-xs font-medium">Quick draft</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (title.includes("liquid metal") || file?.id === "file-liquid-metal") {
-    return (
-      <div className="relative h-full w-full flex items-center justify-center overflow-hidden p-3 pointer-events-none">
-        <div className="relative w-[82%] h-[78%] rounded-lg overflow-hidden border border-black/10 dark:border-white/15">
-          <div
-            className="w-full h-full"
-            style={{
-              background:
-                "linear-gradient(135deg, #fce043 0%, #fb7ba2 30%, #4facfe 70%, #00f2fe 100%)",
-              filter: "contrast(1.2) saturate(1.25)",
-            }}
-          >
-            <div
-              className="w-full h-full opacity-60 mix-blend-overlay"
-              style={{
-                backgroundImage:
-                  "radial-gradient(circle at 35% 35%, rgba(255,255,255,0.95), transparent 45%), radial-gradient(circle at 65% 65%, rgba(0,0,0,0.85), transparent 55%)",
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (doc && doc.pages && doc.pages[0]) {
+  if (hasDocNodes) {
     const page = doc.pages[0];
     const nodes = doc.nodes || {};
     return (
@@ -578,19 +575,59 @@ export function RealCanvasThumbnail({ file, doc }) {
     );
   }
 
-  // Clean drafting-paper wireframe placeholder while document preview loads
+  if (isScratch) {
+    return (
+      <div className="relative h-full w-full flex items-center justify-center p-3 bg-[#EBEBED] dark:bg-[#2C2C30] pointer-events-none">
+        <div className="w-[82%] h-[78%] rounded-md bg-white dark:bg-[#19191B] border border-black/10 dark:border-white/10 p-3 flex flex-col justify-between shadow-sm">
+          <div className="space-y-1.5">
+            <div className="h-1.5 w-1/2 rounded-full bg-[#E4E4E7] dark:bg-[#2E2E32]" />
+            <div className="h-1.5 w-3/4 rounded-full bg-[#F4F4F5] dark:bg-[#232325]" />
+          </div>
+          <div className="flex items-center gap-1.5 text-[#737373] dark:text-[#85858B]">
+            <Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-[11px] font-medium">Quick draft</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (title.includes("liquid metal") || file?.id === "file-liquid-metal") {
+    return (
+      <div className="relative h-full w-full overflow-hidden pointer-events-none">
+        <div
+          className="w-full h-full"
+          style={{
+            background:
+              "linear-gradient(135deg, #fce043 0%, #fb7ba2 30%, #4facfe 70%, #00f2fe 100%)",
+            filter: "contrast(1.2) saturate(1.25)",
+          }}
+        >
+          <div
+            className="w-full h-full opacity-60 mix-blend-overlay"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 35% 35%, rgba(255,255,255,0.95), transparent 45%), radial-gradient(circle at 65% 65%, rgba(0,0,0,0.85), transparent 55%)",
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Clean drafting-paper wireframe placeholder when document has no layers yet
   return (
-    <div className="relative h-full w-full flex items-center justify-center p-3 pointer-events-none">
-      <div className="w-[82%] h-[78%] rounded-lg bg-white dark:bg-[#19191B] border border-[#E4E4E7] dark:border-[#27272A] p-3 flex flex-col justify-between shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+    <div className="relative h-full w-full flex items-center justify-center p-3 bg-[#EBEBED] dark:bg-[#2C2C30] pointer-events-none">
+      <div className="w-[82%] h-[78%] rounded-md bg-white dark:bg-[#1B1B1E] border border-black/10 dark:border-white/10 p-3 flex flex-col justify-between shadow-sm">
         <div className="space-y-2">
           <div className="h-2 w-1/2 rounded-full bg-[#E4E4E7] dark:bg-[#2E2E32]" />
           <div className="h-1.5 w-4/5 rounded-full bg-[#F4F4F5] dark:bg-[#232325]" />
           <div className="h-1.5 w-3/5 rounded-full bg-[#F4F4F5] dark:bg-[#232325]" />
         </div>
         <div className="grid grid-cols-3 gap-1.5">
-          <div className="h-6 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
-          <div className="h-6 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
-          <div className="h-6 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
+          <div className="h-5 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
+          <div className="h-5 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
+          <div className="h-5 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
         </div>
       </div>
     </div>
@@ -859,81 +896,43 @@ export function FileCard({
 }) {
   const isScratch =
     file.isScratchpad || (file.title || "").toLowerCase().includes("scratchpad");
-  const accessLabel = file.share?.access === "team" ? "Team" : "Anyone";
-  const pageCount = doc?.pages?.length ?? 0;
-  const nodeCount = doc?.nodes ? Object.keys(doc.nodes).length : 0;
 
   return (
     <div
       onClick={() => {
         if (!isRenaming) onOpen?.(file);
       }}
-      className={`group relative flex flex-col rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none hover:border-[#0D99FF]/80 dark:hover:border-[#0D99FF]/70 ${TRANSITION_CLS} cursor-pointer`}
+      className={`group relative flex flex-col rounded-xl border border-[#E4E4E7] dark:border-[#2E2E32] bg-white dark:bg-[#222225] p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none hover:border-[#0D99FF]/75 dark:hover:border-[#424248] dark:hover:bg-[#27272B] ${TRANSITION_CLS} cursor-pointer`}
     >
-      {/* Thumbnail Well (21st.dev ProjectCard / Weave preview surface) */}
-      <div className="relative h-[172px] w-full bg-[#FAFAFA] dark:bg-[#141415] overflow-hidden flex items-center justify-center select-none border-b border-[#E4E4E7] dark:border-[#27272A]">
-        <div
-          className="absolute inset-0 opacity-35 dark:opacity-20 pointer-events-none"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle, rgba(115,115,115,0.28) 1px, transparent 1px)",
-            backgroundSize: "12px 12px",
-          }}
-        />
-        <RealCanvasThumbnail file={file} doc={doc} />
-
-        {/* Quiet top-right overlay chips */}
-        <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          {doc && nodeCount > 0 && (
-            <span className="rounded-md border border-[#E4E4E7]/90 dark:border-[#27272A] bg-white/90 dark:bg-[#19191B]/90 px-2 py-0.5 text-[11px] font-medium text-[#525252] dark:text-[#A1A1A6] tabular-nums backdrop-blur-xs">
-              {pageCount > 1 ? `${pageCount} pages` : `${nodeCount} layers`}
-            </span>
-          )}
-          <span
-            className={`inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#232325] px-2 py-0.5 text-[11px] font-medium text-[#171717] dark:text-[#EDEDED] opacity-0 group-hover:opacity-100 ${TRANSITION_CLS}`}
-          >
-            <span>Open</span>
-            <ArrowUpRight size={12} strokeWidth={1.75} aria-hidden="true" />
-          </span>
-        </div>
-      </div>
-
-      {/* Meta Footer */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 min-h-[60px] bg-white dark:bg-[#19191B]">
+      {/* Top Meta Header (Paper.design layout: title + edited timestamp on left, 3-dot menu top-right) */}
+      <div className="flex items-start justify-between gap-2 mb-2.5 min-h-[38px]">
         <div className="min-w-0 flex-1">
           {isRenaming ? (
             <FileTitleEditor file={file} onDone={onFinishRename} />
           ) : (
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
               <span
-                className={`truncate text-[13px] font-medium text-[#171717] dark:text-[#EDEDED] group-hover:text-[#0070C9] dark:group-hover:text-[#38A8FF] ${TRANSITION_CLS}`}
+                className={`truncate text-[13px] font-medium leading-[1.3] text-[#171717] dark:text-[#F4F4F5] group-hover:text-[#0070C9] dark:group-hover:text-white ${TRANSITION_CLS}`}
               >
                 {file.title}
               </span>
               {isScratch && (
-                <span className="shrink-0 rounded-[4px] bg-[#F4F4F5] dark:bg-[#232325] border border-[#E4E4E7] dark:border-[#27272A] px-1.5 py-0.5 text-xs font-medium text-[#525252] dark:text-[#A1A1A6]">
-                  Draft
-                </span>
+                <Pencil
+                  size={12}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0 text-[#737373] dark:text-[#A1A1AA]"
+                />
               )}
             </div>
           )}
-          <div className="mt-1 flex items-center gap-1.5 text-xs text-[#737373] dark:text-[#85858B] tabular-nums truncate">
-            <span>
-              {isScratch ? "Permanent draft" : formatEditedTime(file.updatedAt)}
-            </span>
-            {!showRestoreButton && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1">
-                  {accessLabel}
-                </span>
-              </>
-            )}
+          <div className="mt-0.5 text-[12px] leading-[1.3] text-[#737373] dark:text-[#9A9AA0] tabular-nums truncate">
+            {isScratch ? "Your permanent draft" : formatEditedTime(file.updatedAt)}
           </div>
         </div>
 
         {!isRenaming && (
-          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1 shrink-0 -mr-1 -mt-0.5" onClick={(e) => e.stopPropagation()}>
             {showRestoreButton && (
               <button
                 type="button"
@@ -942,9 +941,9 @@ export function FileCard({
                   await onChanged?.();
                   onToast?.(`Restored ${file.title}`);
                 }}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#232325] px-2.5 text-xs font-medium text-[#171717] dark:text-[#EDEDED] hover:border-[#0D99FF] hover:text-[#0070C9] dark:hover:text-[#38A8FF] ${TRANSITION_CLS}`}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#E4E4E7] dark:border-[#34343A] bg-[#FAFAFA] dark:bg-[#2A2A2E] px-2 text-xs font-medium text-[#171717] dark:text-[#EDEDED] hover:border-[#0D99FF] hover:text-[#0070C9] dark:hover:text-[#38A8FF] ${TRANSITION_CLS}`}
               >
-                <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" />
+                <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
                 <span>Restore</span>
               </button>
             )}
@@ -959,6 +958,18 @@ export function FileCard({
             />
           </div>
         )}
+      </div>
+
+      {/* Rounded Canvas Thumbnail Preview */}
+      <div className="relative h-[146px] w-full rounded-[8px] overflow-hidden bg-[#EBEBED] dark:bg-[#18181A] border border-black/[0.06] dark:border-white/[0.06] select-none">
+        <RealCanvasThumbnail file={file} doc={doc} />
+
+        <div
+          className={`pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md border border-black/10 dark:border-white/15 bg-white/90 dark:bg-[#19191B]/90 px-2 py-0.5 text-[11px] font-medium text-[#171717] dark:text-[#F4F4F5] backdrop-blur-xs opacity-0 group-hover:opacity-100 ${TRANSITION_CLS}`}
+        >
+          <span>Open</span>
+          <ArrowUpRight size={12} strokeWidth={1.75} aria-hidden="true" />
+        </div>
       </div>
     </div>
   );
@@ -1324,17 +1335,17 @@ export default function FilesBrowser({
 
       {/* Body: Loading / Empty / Grid / List */}
       {files === null ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-6">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-white dark:bg-[#19191B] overflow-hidden"
+              className="rounded-xl border border-[#E4E4E7] dark:border-[#2E2E32] bg-white dark:bg-[#222225] p-3"
             >
-              <div className="h-[160px] bg-[#FAFAFA] dark:bg-[#141415] border-b border-[#E4E4E7] dark:border-[#27272A]" />
-              <div className="px-4 py-3 space-y-2">
-                <div className="h-4 w-2/3 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
-                <div className="h-3 w-1/3 rounded bg-[#F4F4F5] dark:bg-[#232325]" />
+              <div className="mb-2.5 space-y-1.5">
+                <div className="h-3.5 w-2/3 rounded bg-[#F4F4F5] dark:bg-[#2E2E32]" />
+                <div className="h-3 w-1/3 rounded bg-[#F4F4F5] dark:bg-[#2A2A2E]" />
               </div>
+              <div className="h-[146px] rounded-[8px] bg-[#EBEBED] dark:bg-[#18181A]" />
             </div>
           ))}
         </div>
@@ -1381,7 +1392,7 @@ export default function FilesBrowser({
           </div>
         )
       ) : view === "grid" ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-6">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
           {processedFiles.map((file) => (
             <FileCard
               key={file.id}

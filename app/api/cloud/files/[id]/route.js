@@ -122,28 +122,48 @@ export async function PUT(request, { params }) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
       }
       const patch = body.patch ?? {};
+      const nextThumbnail = typeof patch.thumbnail === "string" ? patch.thumbnail : undefined;
       const nextMeta = {
         ...rowToMeta(existing),
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.archived !== undefined ? { archived: Boolean(patch.archived) } : {}),
         ...(patch.share !== undefined ? { share: patch.share } : {}),
         ...(patch.swatch !== undefined ? { swatch: patch.swatch } : {}),
+        ...(nextThumbnail ? { thumbnail: nextThumbnail } : {}),
         updatedAt: now,
       };
-      await d1Query(
-        `UPDATE files
-         SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?
-         WHERE id = ? AND owner_id = ?`,
-        [
-          nextMeta.title,
-          nextMeta.archived ? 1 : 0,
-          JSON.stringify(nextMeta.share),
-          nextMeta.swatch ?? null,
-          now,
-          id,
-          user.id,
-        ],
-      );
+      if (nextThumbnail) {
+        await d1Query(
+          `UPDATE files
+           SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?, doc = json_set(COALESCE(doc, '{}'), '$.thumbnail', ?)
+           WHERE id = ? AND owner_id = ?`,
+          [
+            nextMeta.title,
+            nextMeta.archived ? 1 : 0,
+            JSON.stringify(nextMeta.share),
+            nextMeta.swatch ?? null,
+            now,
+            nextThumbnail,
+            id,
+            user.id,
+          ],
+        );
+      } else {
+        await d1Query(
+          `UPDATE files
+           SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?
+           WHERE id = ? AND owner_id = ?`,
+          [
+            nextMeta.title,
+            nextMeta.archived ? 1 : 0,
+            JSON.stringify(nextMeta.share),
+            nextMeta.swatch ?? null,
+            now,
+            id,
+            user.id,
+          ],
+        );
+      }
       return NextResponse.json({ meta: nextMeta });
     }
 

@@ -3,12 +3,24 @@
  * canvas-tool MCP server — stdio transport (Local CLI / Desktop).
  * Runs against the shared lib/mcp-core.mjs engine.
  */
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   PROTOCOL_VERSION,
   SERVER_INFO,
   TOOLS,
   callTool,
 } from "../lib/mcp-core.mjs";
+
+function getInstructions() {
+  const p = join(process.cwd(), "CANVAS_TOOL_INSTRUCTIONS.md");
+  if (existsSync(p)) {
+    try {
+      return readFileSync(p, "utf8");
+    } catch (_) {}
+  }
+  return "Canvas Tool MCP: Vector design and flex auto-layout environment.";
+}
 
 function send(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -28,13 +40,44 @@ function handleMessage(msg) {
         id,
         result: {
           protocolVersion: PROTOCOL_VERSION,
-          capabilities: { tools: {} },
+          capabilities: { tools: {}, prompts: {} },
           serverInfo: SERVER_INFO,
+          instructions: getInstructions(),
         },
       });
       return;
     case "ping":
       send({ jsonrpc: "2.0", id, result: {} });
+      return;
+    case "prompts/list":
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          prompts: [
+            {
+              name: "design_system_instructions",
+              description:
+                "Comprehensive design rules, auto-layout flex model, typography hierarchy, and UI component recipes for canvas-tool.",
+            },
+          ],
+        },
+      });
+      return;
+    case "prompts/get":
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          description: "Canvas Tool AI Design Guidelines",
+          messages: [
+            {
+              role: "user",
+              content: { type: "text", text: getInstructions() },
+            },
+          ],
+        },
+      });
       return;
     case "tools/list":
       send({ jsonrpc: "2.0", id, result: { tools: TOOLS } });

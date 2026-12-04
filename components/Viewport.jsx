@@ -4709,8 +4709,10 @@ export default function Viewport() {
       })}
 
       {/* selection overlay (screen space) */}
-      {selRects.map(({ id, rect }) => {
-        if (id === editingTextId) return null;
+      {!pen &&
+        activeTool !== "pen" &&
+        selRects.map(({ id, rect }) => {
+        if (id === editingTextId || id === editingPathId) return null;
         const node = doc.nodes[id];
         const rot = nodeCanvasRotation(doc.nodes, id);
         const scr = G.canvasRectToScreen(viewport, rect);
@@ -4736,7 +4738,7 @@ export default function Viewport() {
       })}
 
       {/* Layer constraint lines connecting to parent frame edges based on selected side (only when absolute position) */}
-      {!previewing && uiMode !== "hidden" && !sessionRef.current && !editingTextId && singleNode && singleRect && singleNode.parentId && Boolean(singleNode.position?.absolute) && (() => {
+      {!previewing && uiMode !== "hidden" && !sessionRef.current && !editingTextId && !pen && activeTool !== "pen" && !editingPathId && singleNode && singleRect && singleNode.parentId && Boolean(singleNode.position?.absolute) && (() => {
         const parentNode = doc.nodes[singleNode.parentId];
         if (!parentNode) return null;
         const parentRect = rectOf(doc.nodes, singleNode.parentId);
@@ -4847,7 +4849,7 @@ export default function Viewport() {
       })()}
 
       {/* Layer Hover Indicator & Sizing Badge (clean Figma / Paper style) */}
-      {!previewing && uiMode !== "hidden" && !sessionRef.current && !editingTextId && (() => {
+      {!previewing && uiMode !== "hidden" && !sessionRef.current && !editingTextId && !pen && activeTool !== "pen" && (() => {
         const targetId = hoveredNodeId;
         const isDescendantOfSelection = (() => {
           let p = doc.nodes[targetId]?.parentId;
@@ -4953,6 +4955,8 @@ export default function Viewport() {
       })()}
       {unionRect &&
         !editingTextId &&
+        !pen &&
+        activeTool !== "pen" &&
         (() => {
           const scr = G.canvasRectToScreen(viewport, unionRect);
           return (
@@ -4989,6 +4993,8 @@ export default function Viewport() {
           );
         })()}
       {singleRect &&
+        !pen &&
+        activeTool !== "pen" &&
         editingPathId !== singleNode?.id &&
         (() => {
           const rawScr = G.canvasRectToScreen(viewport, singleRect);
