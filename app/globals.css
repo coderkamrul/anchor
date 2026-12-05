@@ -422,6 +422,30 @@ aside *::-webkit-scrollbar,
   .paper-marquee-track {
     animation: none;
   }
+  .anchor-media-shimmer {
+    animation: none;
+  }
+}
+
+@keyframes anchor-media-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.anchor-media-shimmer {
+  background-color: rgba(148, 163, 184, 0.16);
+  background-image: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 25%,
+    rgba(255, 255, 255, 0.32) 48%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  background-size: 220% 100%;
+  animation: anchor-media-shimmer 1.35s ease-in-out infinite;
 }
 
 .paper-grid-120 {

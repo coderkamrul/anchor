@@ -578,17 +578,10 @@ export default function Viewport() {
           const parsedFromHtml = await convertSnapshotToCanvasNodes(html, {
             measure: true,
             exactLayout: true,
-            resolveImage: (src) =>
-              resolveRemoteImageSrc(src, {
-                projectId: st.fileId || st.doc?.id,
-              }),
+            deferImages: true,
           });
           if (parsedFromHtml && parsedFromHtml.rootIds?.length) {
             htmlPayload = parsedFromHtml;
-            if (parsedFromHtml.imageStats?.failed > 0) {
-              const f = parsedFromHtml.imageStats.failed;
-              st.showToast({ message: `Failed to load ${f} image${f === 1 ? "" : "s"}` });
-            }
           }
         } catch (err) {
           console.warn("convertSnapshotToCanvasNodes failed:", err);
@@ -754,6 +747,127 @@ export default function Viewport() {
           st.showToast({
             message: newRootIds.length === 1 ? "Layer pasted" : `${newRootIds.length} layers pasted`,
           });
+
+          // Hydrate deferred remote/data images in the background so paste places immediately
+          const pendingJobs = Array.isArray(payload.imageJobs) ? payload.imageJobs : [];
+          if (pendingJobs.length > 0) {
+            const projectId = st.fileId || st.doc?.id;
+            const pendingCountByNode = new Map();
+            for (const job of pendingJobs) {
+              const targetId = idMap.get(job.nodeId);
+              if (targetId) {
+                pendingCountByNode.set(targetId, (pendingCountByNode.get(targetId) || 0) + 1);
+              }
+            }
+            let cursor = 0;
+            let failedCount = 0;
+            const workerCount = Math.min(12, pendingJobs.length);
+            const runJobWorker = async () => {
+              while (cursor < pendingJobs.length) {
+                const job = pendingJobs[cursor++];
+                const targetId = idMap.get(job.nodeId);
+                if (!targetId) continue;
+                let data = null;
+                try {
+                  data = await resolveRemoteImageSrc(job.src, { projectId });
+                } catch {
+                  data = null;
+                }
+                if (!data) failedCount += 1;
+                const remaining = Math.max(0, (pendingCountByNode.get(targetId) || 1) - 1);
+                pendingCountByNode.set(targetId, remaining);
+
+                useEditorStore.setState((state) => {
+                  const curNode = state.doc?.nodes?.[targetId];
+                  if (!curNode) return state;
+                  const nextNode = structuredClone(curNode);
+                  if (data) {
+                    if (job.paintId) {
+                      const updatePaint = (p) => {
+                        if (p && p.id === job.paintId) {
+                          return {
+                            ...p,
+                            url: data,
+                            image: { ...(p.image || {}), src: data },
+                          };
+                        }
+                        return p;
+                      };
+                      if (Array.isArray(nextNode.style?.fills)) {
+                        nextNode.style = {
+                          ...nextNode.style,
+                          fills: nextNode.style.fills.map(updatePaint),
+                        };
+                        if (nextNode.style.fill?.id === job.paintId) {
+                          nextNode.style.fill = updatePaint(nextNode.style.fill);
+                        }
+                      } else if (nextNode.style?.fill?.id === job.paintId) {
+                        nextNode.style = {
+                          ...nextNode.style,
+                          fill: updatePaint(nextNode.style.fill),
+                        };
+                      }
+                    } else {
+                      nextNode.src = data;
+                      if (nextNode.image) nextNode.image = { ...nextNode.image, url: data };
+                      if (Array.isArray(nextNode.style?.fills)) {
+                        nextNode.style = {
+                          ...nextNode.style,
+                          fills: nextNode.style.fills.map((p) =>
+                            p && p.kind === "image"
+                              ? { ...p, url: data, image: { ...(p.image || {}), src: data } }
+                              : p,
+                          ),
+                        };
+                      }
+                      if (nextNode.style?.fill?.kind === "image") {
+                        nextNode.style = {
+                          ...(nextNode.style || {}),
+                          fill: { ...nextNode.style.fill, url: data, image: { ...(nextNode.style.fill.image || {}), src: data } },
+                        };
+                      }
+                    }
+                  } else {
+                    if (job.paintId) {
+                      if (Array.isArray(nextNode.style?.fills)) {
+                        const filtered = nextNode.style.fills.filter((p) => p && p.id !== job.paintId);
+                        nextNode.style = {
+                          ...nextNode.style,
+                          fills: filtered,
+                          fill: filtered[0] || { kind: "none" },
+                        };
+                      }
+                    } else {
+                      nextNode.src = null;
+                      const fallbackFill = { kind: "solid", color: "#E5E5E5", alpha: 1 };
+                      nextNode.style = {
+                        ...(nextNode.style || {}),
+                        fills: [fallbackFill],
+                        fill: fallbackFill,
+                      };
+                    }
+                  }
+                  if (remaining === 0) delete nextNode.mediaLoading;
+                  return {
+                    doc: {
+                      ...state.doc,
+                      nodes: {
+                        ...state.doc.nodes,
+                        [targetId]: nextNode,
+                      },
+                    },
+                  };
+                });
+              }
+            };
+            void Promise.all(Array.from({ length: workerCount }, () => runJobWorker())).then(() => {
+              if (failedCount > 0) {
+                useEditorStore.getState().showToast({
+                  message: `Failed to load ${failedCount} image${failedCount === 1 ? "" : "s"}`,
+                });
+              }
+            });
+          }
           return;
         }
       }

@@ -171,7 +171,7 @@ const RAW_STYLE_ALLOWLIST = {
   "aspect-ratio": "aspectRatio",
 };
 
-export function getRawStyleProps(node) {
+export function getRawStyleProps(node, isPreviewMode = false) {
   const raw = node?.rawStyle;
   const custom = node?.style?.customCss;
   if (!raw && !custom) return {};
@@ -235,7 +235,8 @@ export function getRawStyleProps(node) {
   for (const [prop, val] of Object.entries(merged)) {
     if (val == null || val === "") continue;
     // Borders are managed by node.borders via styleProps; ignore orphan border properties in raw styles
-    const isBorderProp = (prop.startsWith("border") || prop.startsWith("-webkit-border")) && !prop.includes("radius");
+    // (keep border-radius and border-image-* which are not handled by node.borders)
+    const isBorderProp = (prop.startsWith("border") || prop.startsWith("-webkit-border")) && !prop.includes("radius") && !prop.startsWith("border-image");
     if (isBorderProp) continue;
     // Padding is managed by node.layout.padding / node.padding; ignore raw padding properties on containers
     const isPaddingProp = prop.startsWith("padding") || prop.startsWith("-webkit-padding");
@@ -256,11 +257,15 @@ export function getRawStyleProps(node) {
   if (out.overflow === "scroll" || out.overflow === "auto") delete out.overflow;
   if (out.overflowX === "scroll" || out.overflowX === "auto") delete out.overflowX;
   if (out.overflowY === "scroll" || out.overflowY === "auto") delete out.overflowY;
+  // Imported CSS pointer-events:none must not block canvas hover/selection/drag in Edit Mode
+  if (!isPreviewMode && !node?.locked && out.pointerEvents === "none") {
+    delete out.pointerEvents;
+  }
   return out;
 }
 
 /** Style props shared by every node type, from node.style. */
-function styleProps(node, tokens) {
+function styleProps(node, tokens, isPreviewMode = false) {
   const s = node.style ?? {};
   const out = {};
 
@@ -412,7 +417,10 @@ function styleProps(node, tokens) {
   }
 
   // Sanitised allowlist from node.rawStyle applied LAST
-  const rawProps = getRawStyleProps(node);
+  const rawProps = getRawStyleProps(node, isPreviewMode);
+  if (!isPreviewMode && !node?.locked && out.pointerEvents === "none") {
+    delete out.pointerEvents;
+  }
   if (rawProps.transform) {
     if (node.rotation && !rawProps.transform.includes("rotate(")) {
       out.transform = `${rawProps.transform} rotate(${node.rotation}deg)`;
@@ -1353,7 +1361,8 @@ function TextNodeContent({ node, tokens, common }) {
     node.rawStyle?.visibility === "hidden"
   );
 
-  const rawProps = getRawStyleProps(node);
+  const isTextPreview = useContext(PreviewModeContext);
+  const rawProps = getRawStyleProps(node, isTextPreview);
   if (!isNowrap && rawProps.whiteSpace) {
     delete rawProps.whiteSpace;
   }
@@ -1518,6 +1527,7 @@ export default function CanvasNode({
     .map((cid) => nodes[cid])
     .filter((c) => c && !c.hidden && c.visible !== false && c.style?.opacity !== 0);
   const hasVisibleChildren = visibleChildren.length > 0;
+  const hasFlowChildren = visibleChildren.some((c) => !c.position?.absolute && !c.absolutePosition);
 
   // Freeform frame content bounds (for non-flex frames hugging children)
   let freeformFitW = null;
@@ -1556,7 +1566,7 @@ export default function CanvasNode({
     box.position = "relative";
     Object.assign(box, flexCtx.style);
     if (isContainer && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto")) {
-      if (hasVisibleChildren) {
+      if (hasFlowChildren) {
         box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
@@ -1601,7 +1611,7 @@ export default function CanvasNode({
       }
     }
     if (isContainer && (nodeSize.h?.kind === "fit" || nodeSize.h?.kind === "auto")) {
-      if (hasVisibleChildren) {
+      if (hasFlowChildren) {
         box.height = isFlex ? "fit-content" : (freeformFitH ? `${freeformFitH}px` : "fit-content");
         delete box.minHeight;
       } else {
@@ -1671,7 +1681,7 @@ export default function CanvasNode({
       box.top = nodePos.y;
     }
     if (isContainer && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto")) {
-      if (hasVisibleChildren) {
+      if (hasFlowChildren) {
         box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
@@ -1710,7 +1720,7 @@ export default function CanvasNode({
       box.width = flowSizeCss(nodeSize.w, tokens, node);
     }
     if (isContainer && (nodeSize.h?.kind === "fit" || nodeSize.h?.kind === "auto")) {
-      if (hasVisibleChildren) {
+      if (hasFlowChildren) {
         box.height = isFlex ? "fit-content" : (freeformFitH ? `${freeformFitH}px` : "fit-content");
         delete box.minHeight;
       } else {
@@ -1737,7 +1747,7 @@ export default function CanvasNode({
   );
   const common = {
     ...box,
-    ...styleProps(node, tokens),
+    ...styleProps(node, tokens, isPreviewMode),
     userSelect: isPreviewMode ? "text" : "none",
     boxSizing: "border-box",
     ...(node.clipContent || node.style?.overflow === "hidden" ? { overflow: "hidden" } : {}),
@@ -1953,7 +1963,7 @@ export default function CanvasNode({
           alignItems: "center",
           justifyContent: "center",
           overflow: "visible",
-          ...getRawStyleProps(node),
+          ...getRawStyleProps(node, isPreviewMode),
         }}
       >
         {children.length > 0 ? (
@@ -2062,19 +2072,39 @@ export default function CanvasNode({
         </div>
       );
     } else {
+      const rawObjPos =
+        node.rawStyle?.["object-position"] ||
+        node.rawStyle?.objectPosition ||
+        node.style?.customCss?.["object-position"]?.value ||
+        node.image?.position ||
+        "center";
       body = (
         <div
           data-node-id={node.id}
           style={{
             ...common,
+            ...(node.mediaLoading && !common.position ? { position: "relative" } : {}),
             backgroundImage: url ? `url("${url}")` : undefined,
             backgroundSize: fitCss(fit),
-            backgroundPosition: "center",
+            backgroundPosition: rawObjPos,
             backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat",
             ...fillProps(node, tokens, assets),
-            ...getRawStyleProps(node),
+            ...getRawStyleProps(node, isPreviewMode),
+            ...(rawObjPos && rawObjPos !== "center" ? { backgroundPosition: rawObjPos } : {}),
           }}
-        />
+        >
+          {node.mediaLoading && (
+            <div
+              className="anchor-media-shimmer"
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                borderRadius: "inherit",
+              }}
+            />
+          )}
+        </div>
       );
     }
   } else if (node.type === "text") {
@@ -2089,7 +2119,7 @@ export default function CanvasNode({
           ...common,
           ...fillProps(node, tokens, assets),
           borderRadius: "50%",
-          ...getRawStyleProps(node),
+          ...getRawStyleProps(node, isPreviewMode),
           ...(isNodeHidden ? { display: "none" } : {}),
         }}
       />
@@ -2151,17 +2181,36 @@ export default function CanvasNode({
       }
     }
 
+    const frameRawProps = getRawStyleProps(node, isPreviewMode);
+    const frameBgOverrides = {};
+    for (const bgKey of ["backgroundSize", "backgroundPosition", "backgroundRepeat", "backgroundBlendMode", "backgroundOrigin", "backgroundClip"]) {
+      if (frameRawProps[bgKey] !== undefined) frameBgOverrides[bgKey] = frameRawProps[bgKey];
+    }
+
     body = (
       <div
         data-node-id={node.id}
         style={{
           ...common,
-          ...getRawStyleProps(node),
+          ...frameRawProps,
           ...fillProps(node, tokens, assets),
+          ...frameBgOverrides,
           ...containerProps,
           ...(isNodeHidden ? { display: "none" } : {}),
         }}
       >
+        {node.mediaLoading && (
+          <div
+            className="anchor-media-shimmer"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              borderRadius: "inherit",
+              zIndex: 0,
+            }}
+          />
+        )}
         {children.map((child, idx) => (
           <CanvasNode
             key={child.id}

@@ -10,8 +10,8 @@ import {
   parseStyleAttribute, parseColor, parseGradient, parseBorders,
   collapseWhitespace, isBigPaste,
   parseHtmlFragment, flattenElements, parseStyleAttribute as parseStyle,
-  convertHtml, convertPlainTree, resolveImportedImages,
-  formatNodeForCanvasTool, mapObjectFit, parseRadius,
+  convertHtml, convertPlainTree, resolveImportedImages, convertSnapshotToCanvasNodes,
+  formatNodeForCanvasTool, mapObjectFit, parseRadius, pickSrcsetUrl,
 } from "../lib/snapshot-import.js";
 
 let passed = 0;
@@ -668,6 +668,231 @@ test("text inputs avoid auto white background and inherit dark container styling
   const secondText = conv.byId.get(inputs[1].childIds[0]);
   assert.equal(secondText?.text?.content, "explicit white");
   assert.equal(secondText?.style?.fill?.color?.toUpperCase(), "#111111");
+});
+
+test("srcset, data-src, picture sources, pseudo-elements, and concurrent image resolution", async () => {
+  // 1. srcset resolution picks highest resolution descriptor
+  assert.equal(
+    pickSrcsetUrl("https://cdn.example.com/a-400.jpg 400w, https://cdn.example.com/a-1200.jpg 1200w"),
+    "https://cdn.example.com/a-1200.jpg",
+  );
+  assert.equal(
+    pickSrcsetUrl("https://cdn.example.com/1x.png 1x, https://cdn.example.com/2x.png 2x"),
+    "https://cdn.example.com/2x.png",
+  );
+
+  // 2. data-src, srcset on <img>, and <picture><source srcset> fallback
+  const mediaHtml = `
+    <div style="display: flex; gap: 8px;">
+      <img data-src="https://cdn.example.com/lazy.png" style="width: 64px; height: 64px; border-radius: 50%;" />
+      <img srcset="https://cdn.example.com/small.jpg 300w, https://cdn.example.com/large.jpg 900w" style="width: 100px; height: 80px;" />
+      <picture>
+        <source srcset="https://cdn.example.com/pic-hi.webp 2x" type="image/webp" />
+        <img alt="Hero" style="width: 120px; height: 60px;" />
+      </picture>
+    </div>
+  `.trim();
+  const mediaConv = convertHtml(mediaHtml);
+  const imgs = mediaConv.all.filter((n) => n.type === "image");
+  assert.equal(imgs.length, 3);
+  assert.equal(imgs[0].src, "https://cdn.example.com/lazy.png");
+  assert.equal(imgs[0].radius.value, 32);
+  assert.equal(imgs[1].src, "https://cdn.example.com/large.jpg");
+  assert.equal(imgs[2].src, "https://cdn.example.com/pic-hi.webp");
+
+  // 3. ::before and ::after pseudo-elements from measurements
+  const pseudoRoots = parseHtmlFragment(`<div style="position: relative; width: 120px; height: 40px;">Status</div>`);
+  const measMap = new Map();
+  measMap.set(pseudoRoots[0], {
+    x: 0, y: 0, w: 120, h: 40,
+    pseudoBefore: {
+      text: "",
+      w: 8, h: 8,
+      relX: 8, relY: 16,
+      position: "absolute",
+      display: "block",
+      backgroundColor: "rgb(34, 197, 94)",
+      borderTopLeftRadius: "9999px",
+      borderTopRightRadius: "9999px",
+      borderBottomRightRadius: "9999px",
+      borderBottomLeftRadius: "9999px",
+    },
+    pseudoAfter: {
+      text: "NEW",
+      w: 30, h: 16,
+      relX: 84, relY: 12,
+      position: "absolute",
+      display: "inline-block",
+      color: "rgb(255, 255, 255)",
+      fontSize: "10px",
+    },
+  });
+  const pseudoConv = convertPlainTree(pseudoRoots, { measurements: measMap, exactLayout: true });
+  for (const n of pseudoConv.all) formatNodeForCanvasTool(n);
+  const root = pseudoConv.roots[0];
+  const kids = root.childIds.map((id) => pseudoConv.byId.get(id));
+  assert.ok(kids.some((k) => k.name === "::before" && k.type === "rect" && k.style.fill?.color?.toUpperCase() === "#22C55E"));
+  assert.ok(kids.some((k) => k.name === "::after" && k.type === "text" && k.text?.content === "NEW"));
+
+  // 4. Concurrent resolveImportedImages handles batch > concurrency cleanly
+  const manyImgsHtml = Array.from({ length: 10 }, (_, i) => `<img src="https://cdn.example.com/img-${i}.png" />`).join("");
+  const batchConv = convertHtml(`<div>${manyImgsHtml}</div>`);
+  let active = 0;
+  let maxActive = 0;
+  const stats = await resolveImportedImages(batchConv, async (src) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 10));
+    active -= 1;
+    return src.endsWith("img-9.png") ? null : `data:image/png;base64,${src}`;
+  });
+  assert.equal(stats.applied, 9);
+  assert.equal(stats.failed, 1);
+  assert.ok(maxActive > 1 && maxActive <= 6, `expected concurrent workers (1 < ${maxActive} <= 6)`);
+
+  // 5. deferImages marks pending media nodes with mediaLoading without blocking
+  let resolverCalled = false;
+  const deferred = await convertSnapshotToCanvasNodes(
+    `<div style="background-image: url('https://cdn.example.com/bg.jpg');"><img src="https://cdn.example.com/fg.png" /></div>`,
+    {
+      measure: false,
+      deferImages: true,
+      resolveImage: async () => {
+        resolverCalled = true;
+        return "data:image/png;base64,xxx";
+      },
+    },
+  );
+  assert.equal(resolverCalled, false);
+  assert.equal(deferred.imageJobs.length, 2);
+  assert.ok(deferred.all.every((n) => n.mediaLoading === true));
+});
+
+test("placement fidelity: parent border subtraction, raw text measurements, and complex flex/grid freeze", () => {
+  // 1. Bordered parent subtracts border width from measured child x/y
+  const borderedRoots = parseHtmlFragment(`
+    <div style="position: relative; width: 200px; height: 100px; border: 4px solid #333333;">
+      <div style="position: absolute; left: 10px; top: 10px; width: 40px; height: 20px; background-color: #ffffff;">Box</div>
+    </div>
+  `.trim());
+  const borderMeas = new Map();
+  const bFlat = flattenElements(borderedRoots);
+  borderMeas.set(bFlat[0], { x: 10, y: 20, w: 200, h: 100 });
+  borderMeas.set(bFlat[1], { x: 24, y: 34, w: 40, h: 20 });
+  const borderConv = convertPlainTree(borderedRoots, { measurements: borderMeas, exactLayout: true });
+  const boxNode = borderConv.all.find((n) => n.type === "frame" && n.w === 40);
+  assert.ok(boxNode);
+  assert.equal(boxNode.x, 10);
+  assert.equal(boxNode.y, 10);
+
+  // 2. Raw text child with measured rect inside mixed non-flex container does not stay at (0, 0)
+  const mixedRoots = parseHtmlFragment(`
+    <div style="width: 300px; height: 40px;"><div style="display: inline-block; background-color: #222222;">Icon</div>Hello World</div>
+  `.trim());
+  const mixedMeas = new Map();
+  const mFlat = flattenElements(mixedRoots);
+  mixedMeas.set(mFlat[0], { x: 0, y: 0, w: 300, h: 40 });
+  mixedMeas.set(mFlat[1], { x: 0, y: 10, w: 30, h: 20 });
+  // Direct raw text child node on mFlat[0]
+  const rawTextChild = mixedRoots[0].children.find((c) => typeof c.text === "string");
+  assert.ok(rawTextChild);
+  mixedMeas.set(rawTextChild, { x: 42, y: 10, w: 80, h: 20 });
+  const mixedConv = convertPlainTree(mixedRoots, { measurements: mixedMeas, exactLayout: true });
+  const helloNode = mixedConv.all.find((n) => n.type === "text" && n.text?.content === "Hello World");
+  assert.ok(helloNode);
+  assert.equal(helloNode.x, 42);
+  assert.equal(helloNode.y, 10);
+
+  // 3. Flex container with relative offset / transform / wrap freezes to measured coordinates
+  const flexRoots = parseHtmlFragment(`
+    <div style="display: flex; gap: 8px; width: 200px; height: 60px;">
+      <div style="position: relative; top: -6px; left: 4px; width: 50px; height: 24px;">A</div>
+      <div style="transform: translate(12px, 4px); width: 50px; height: 24px;">B</div>
+    </div>
+  `.trim());
+  const flexMeas = new Map();
+  const fFlat = flattenElements(flexRoots);
+  flexMeas.set(fFlat[0], { x: 0, y: 0, w: 200, h: 60, computedDisplay: "flex" });
+  flexMeas.set(fFlat[1], { x: 4, y: -6, w: 50, h: 24 });
+  flexMeas.set(fFlat[2], { x: 70, y: 4, w: 50, h: 24 });
+  const flexConv = convertPlainTree(flexRoots, { measurements: flexMeas, exactLayout: true });
+  const flexParent = flexConv.roots[0];
+  assert.equal(flexParent.flex, undefined);
+  const childA = flexConv.byId.get(flexParent.childIds[0]);
+  const childB = flexConv.byId.get(flexParent.childIds[1]);
+  assert.equal(childA.x, 4);
+  assert.equal(childA.y, -6);
+  assert.equal(childB.x, 70);
+  assert.equal(childB.y, 4);
+
+  // 4. Conic gradient preserves kind, wrapped paragraph preserves multi-line height,
+  // rotated box uses offsetW/offsetH, and <svg> with <defs> keeps svgMarkup intact
+  const conic = parseGradient("conic-gradient(from 45deg, #ff0000 0%, #00ff00 100%)");
+  assert.equal(conic?.kind, "conic");
+
+  const paraRoots = parseHtmlFragment(`
+    <div style="width: 240px;">
+      <p style="width: 200px; font-size: 16px; line-height: 1.5;">This is a long wrapped paragraph with no explicit newline characters.</p>
+      <div style="transform: rotate(45deg); width: 40px; height: 40px; background-color: #111111;"></div>
+      <svg width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0%" stop-color="#f00"/></linearGradient></defs><path d="M0 0h24v24H0z" fill="url(#g)"/></svg>
+    </div>
+  `.trim());
+  const pFlat = flattenElements(paraRoots);
+  const pMeas = new Map();
+  pMeas.set(pFlat[0], { x: 0, y: 0, w: 240, h: 150 });
+  pMeas.set(pFlat[1], { x: 0, y: 0, w: 200, h: 72 });
+  pMeas.set(pFlat[2], { x: 10, y: 80, w: 56.57, h: 56.57, offsetW: 40, offsetH: 40 });
+  pMeas.set(pFlat[3], { x: 10, y: 120, w: 24, h: 24 });
+  const pConv = convertPlainTree(paraRoots, { measurements: pMeas, exactLayout: true });
+  for (const n of pConv.all) formatNodeForCanvasTool(n);
+
+  const paraNode = pConv.all.find((n) => n.type === "text");
+  assert.equal(paraNode.size.h.px, 72);
+  const rotNode = pConv.all.find((n) => n.rotation === 45);
+  assert.equal(rotNode.size.w.px, 40);
+  assert.equal(rotNode.size.h.px, 40);
+  const svgNode = pConv.all.find((n) => n.type === "svg");
+  assert.equal(svgNode.childIds.length, 0);
+  assert.ok(svgNode.svgMarkup.includes("<defs>"));
+
+  // 5. Gradient stops preserve transparent/rgba alpha, overflow-x:hidden does not clip root height,
+  // and flex buttons keep measured width
+  const okAlpha = parseColor("oklch(0.6 0.2 250 / 0.25)");
+  assert.equal(okAlpha?.opacity, 25);
+
+  const srgbCol = parseColor("color(srgb 0.5 1 0 / 0.4)");
+  assert.equal(srgbCol?.hex, "#80FF00");
+  assert.equal(srgbCol?.opacity, 40);
+
+  const grad = parseGradient("linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, transparent 100%)");
+  assert.equal(grad?.stops[0].alpha, 0);
+  assert.equal(grad?.stops[1].alpha, 0);
+
+  const pageRoots = parseHtmlFragment(`
+    <div style="display: flex; flex-direction: column; overflow-x: hidden; overflow-y: visible; width: 1200px;">
+      <div style="height: 800px; background-color: #ffffff;">
+        <button style="display: inline-flex; align-items: center; justify-content: center; padding: 10px 20px; background-color: #111111; color: #ffffff;">Get started</button>
+      </div>
+      <div style="height: 1200px; background-color: #111111;">Footer</div>
+    </div>
+  `.trim());
+  const pgFlat = flattenElements(pageRoots);
+  const pgMeas = new Map();
+  pgMeas.set(pgFlat[0], { x: 0, y: 0, w: 1200, h: 900, computedDisplay: "flex", computedFlexDirection: "column" });
+  pgMeas.set(pgFlat[1], { x: 0, y: 0, w: 1200, h: 800 });
+  pgMeas.set(pgFlat[2], { x: 1000, y: 20, w: 132, h: 42, computedDisplay: "inline-flex", computedJustifyContent: "center" });
+  pgMeas.set(pgFlat[3], { x: 0, y: 800, w: 1200, h: 1200 });
+  const pgConv = convertPlainTree(pageRoots, { measurements: pgMeas, exactLayout: true });
+  for (const n of pgConv.all) formatNodeForCanvasTool(n);
+
+  const pageRoot = pgConv.roots[0];
+  assert.equal(pageRoot.clipContent, false);
+  assert.ok(pageRoot.h >= 2000, `expected root height >= 2000, got ${pageRoot.h}`);
+
+  const ctaBtn = pgConv.all.find((n) => n.name === "Button");
+  assert.ok(ctaBtn);
+  assert.equal(ctaBtn.size.w.px, 132);
+  assert.equal(ctaBtn.size.w.kind, "fixed");
 });
 
 for (const run of checks) await run();
