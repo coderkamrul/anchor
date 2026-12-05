@@ -11,7 +11,7 @@ import {
   collapseWhitespace, isBigPaste,
   parseHtmlFragment, flattenElements, parseStyleAttribute as parseStyle,
   convertHtml, convertPlainTree, resolveImportedImages,
-  formatNodeForCanvasTool, mapObjectFit,
+  formatNodeForCanvasTool, mapObjectFit, parseRadius,
 } from "../lib/snapshot-import.js";
 
 let passed = 0;
@@ -560,6 +560,114 @@ test("Fill section regression: hidden inputs, collapsed wrappers, flex stretch d
   assert.ok(fillSec.y + fillSec.h <= outlineSec.y + 0.5, `Fill (${fillSec.y}+${fillSec.h}) overlaps Outline (${outlineSec.y})`);
   // Block section children with margins baked into y must not retain duplicate top margin in freeform
   assert.equal(outlineSec.margin?.t ?? 0, 0);
+});
+
+test("image border-radius preservation: px, per-corner, percentage, and computed measurements", () => {
+  // 1. parseRadius unit checks
+  assert.deepEqual(parseRadius({ "border-radius": "50%" }, { w: 32, h: 32 }).value, 16);
+  assert.deepEqual(parseRadius({ "border-radius": "50%" }, null).value, 9999);
+  assert.deepEqual(parseRadius({ "border-top-left-radius": "50%", "border-top-right-radius": "50%", "border-bottom-right-radius": "50%", "border-bottom-left-radius": "50%" }, { w: 40, h: 40 }).value, 20);
+  assert.deepEqual(parseRadius({ "border-radius": "12px 4px 8px 0px" }).corners, [12, 4, 8, 0]);
+
+  // 2. <img> elements preserve radius and clipContent across inline/attr sizes
+  const html = `
+    <div style="display: flex; gap: 12px; background-color: #0f0f0f;">
+      <img src="https://example.com/avatar.jpg" style="width: 32px; height: 32px; border-radius: 50%;" />
+      <img src="https://example.com/badge.jpg" width="40" height="40" style="border-radius: 50%;" />
+      <img src="https://example.com/card.jpg" style="width: 120px; height: 80px; border-radius: 12px 4px 8px 0px;" />
+      <img src="https://example.com/pill.jpg" style="border-radius: 50%;" />
+    </div>
+  `.trim();
+  const res = convertHtml(html);
+  for (const n of res.all) formatNodeForCanvasTool(n);
+  const imgs = res.all.filter((n) => n.type === "image");
+  assert.equal(imgs.length, 4);
+
+  assert.equal(imgs[0].style.radius, 16);
+  assert.equal(imgs[0].clipContent, true);
+  assert.equal(imgs[0].style.overflow, "hidden");
+
+  assert.equal(imgs[1].style.radius, 20);
+  assert.equal(imgs[1].clipContent, true);
+
+  assert.deepEqual(imgs[2].style.radius, { tl: 12, tr: 4, br: 8, bl: 0 });
+  assert.equal(imgs[2].clipContent, true);
+
+  assert.equal(imgs[3].style.radius, 9999);
+  assert.equal(imgs[3].clipContent, true);
+
+  // 3. Computed measurement percentage radius (50%) on <img> with no inline border-radius
+  const roots = parseHtmlFragment(`<img src="https://example.com/computed.jpg" />`);
+  const measMap = new Map();
+  measMap.set(roots[0], {
+    x: 0,
+    y: 0,
+    w: 36,
+    h: 36,
+    computedBorderTopLeftRadius: "50%",
+    computedBorderTopRightRadius: "50%",
+    computedBorderBottomRightRadius: "50%",
+    computedBorderBottomLeftRadius: "50%",
+    computedObjectFit: "cover",
+  });
+  const measuredConv = convertPlainTree(roots, { measurements: measMap, exactLayout: true });
+  for (const n of measuredConv.all) formatNodeForCanvasTool(n);
+  const measuredImg = measuredConv.all[0];
+  assert.equal(measuredImg.style.radius, 18);
+  assert.equal(measuredImg.clipContent, true);
+  assert.equal(measuredImg.style.overflow, "hidden");
+});
+
+test("text inputs avoid auto white background and inherit dark container styling", () => {
+  // Unstyled <input> inside dark header stays transparent & inherits light text
+  const darkSearchHtml = `
+    <div style="display: flex; align-items: center; background-color: #0f0f0f; color: #f1f1f1; padding: 4px 12px;">
+      <input type="text" value="free hermes agent" />
+      <input type="text" value="explicit white" style="background-color: #ffffff; color: #111111;" />
+    </div>
+  `.trim();
+  const roots = parseHtmlFragment(darkSearchHtml);
+  const measMap = new Map();
+  const flat = flattenElements(roots);
+  measMap.set(flat[0], {
+    x: 0, y: 0, w: 500, h: 40,
+    computedBackgroundColor: "rgb(15, 15, 15)",
+    computedColor: "rgb(241, 241, 241)",
+    computedDisplay: "flex",
+  });
+  // First input behaves as reset in measureHtml (transparent bg, inherited light color)
+  measMap.set(flat[1], {
+    x: 12, y: 8, w: 399, h: 24,
+    computedBackgroundColor: "rgba(0, 0, 0, 0)",
+    computedColor: "rgb(241, 241, 241)",
+    computedDisplay: "inline-block",
+  });
+  // Second input explicitly overrides bg & color
+  measMap.set(flat[2], {
+    x: 415, y: 8, w: 70, h: 24,
+    computedBackgroundColor: "rgb(255, 255, 255)",
+    computedColor: "rgb(17, 17, 17)",
+    computedDisplay: "inline-block",
+  });
+  const conv = convertPlainTree(roots, { measurements: measMap, exactLayout: true });
+  for (const n of conv.all) formatNodeForCanvasTool(n);
+
+  const inputs = conv.all.filter((n) => n.name === "Input");
+  assert.equal(inputs.length, 2);
+
+  // First input must NOT have a white fill
+  assert.equal(inputs[0].style.fills.length, 0);
+  assert.equal(inputs[0].style.fill, null);
+  const firstText = conv.byId.get(inputs[0].childIds[0]);
+  assert.equal(firstText?.text?.content, "free hermes agent");
+  assert.equal(firstText?.style?.fill?.color?.toUpperCase(), "#F1F1F1");
+
+  // Second input explicitly requested white -> preserves #FFFFFF
+  assert.equal(inputs[1].style.fills.length, 1);
+  assert.equal(inputs[1].style.fill?.color?.toUpperCase(), "#FFFFFF");
+  const secondText = conv.byId.get(inputs[1].childIds[0]);
+  assert.equal(secondText?.text?.content, "explicit white");
+  assert.equal(secondText?.style?.fill?.color?.toUpperCase(), "#111111");
 });
 
 for (const run of checks) await run();

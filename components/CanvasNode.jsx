@@ -1748,7 +1748,7 @@ export default function CanvasNode({
   if (common.overflow === "scroll" || common.overflow === "auto") delete common.overflow;
   if (common.overflowX === "scroll" || common.overflowX === "auto") delete common.overflowX;
   if (common.overflowY === "scroll" || common.overflowY === "auto") delete common.overflowY;
-  if (isRootFrame) {
+  if (isRootFrame && !node.clipContent && node.style?.overflow !== "hidden") {
     delete common.overflow;
     delete common.overflowX;
     delete common.overflowY;
