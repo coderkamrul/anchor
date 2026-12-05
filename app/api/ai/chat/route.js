@@ -16,6 +16,7 @@
 import http from "node:http";
 import https from "node:https";
 import { NextResponse } from "next/server";
+import { buildUiUxSkillGuidance } from "@/lib/ai-ui-skills";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -311,7 +312,8 @@ function normalizeChatEndpoint(baseUrl) {
   return `${clean}/v1/chat/completions`;
 }
 
-function buildSystemPrompt(canvasContext) {
+function buildSystemPrompt(canvasContext, messages = []) {
+  const uiUxGuidance = buildUiUxSkillGuidance(messages, canvasContext);
   return [
     "You are an expert UI/UX & graphic design copilot inside Anchor Studio (a precision vector & web design canvas).",
     "CRITICAL RULE: You do NOT have hidden tool calls. The ONLY way Anchor Studio changes anything on the canvas is by parsing a ```json-canvas ... ``` block (or ```svg ... ``` block) inside your text reply. NEVER claim \"I've styled...\" or \"I've added...\" unless you output the actual ```json-canvas ... ``` JSON block in that same reply.",
@@ -344,15 +346,22 @@ function buildSystemPrompt(canvasContext) {
     "  ]",
     "}",
     "",
-    "Supported actions inside `operations`:",
-    '1. `create_frame` / `create_node` / `insert_node`: `{ "action": "create_frame", "parentId": null | "selection" | "<existingFrameId>" | "@FrameName", "index"?: 0, "beforeId"?: "<siblingId>", "afterId"?: "<siblingId>", "placement"?: "start"|"end", "node": { ... } }`',
-    '   - Node types: `frame`, `rect`, `ellipse`, `text`, `svg` (`viewBox`, `svgMarkup` string), `shader` (`shader: { colors: ["#111114","#312e81","#6366f1","#ec4899"], params: { scale: 50, rotation: 0, distortion: 50, softness: 50, grain: 20 } }`), `image` (`image: { url, fit }`).',
+    "Supported actions inside `operations` (you have full file permission to read, create, edit, replace, move, duplicate, and delete nodes, tokens, and pages):",
+    '1. `create_frame` / `create_node` / `insert_node`: `{ "action": "create_frame", "pageId"?: "<pageId|@PageName>", "parentId": null | "selection" | "<existingFrameId>" | "@FrameName", "index"?: 0, "beforeId"?: "<siblingId>", "afterId"?: "<siblingId>", "placement"?: "start"|"end", "node": { ... } }`',
+    '   - Node types: `frame`, `rect`, `ellipse`, `text`, `svg` (`viewBox`, `svgMarkup` as clean single-line `<svg ...>...</svg>`), `shader` (`shader: { colors: ["#111114","#312e81","#6366f1","#ec4899"], params: { scale: 50, rotation: 0, distortion: 50, softness: 50, grain: 20 } }`), `image` (`image: { url, fit }`).',
     '   - `parentId: "selection"` (or omitting `parentId` when `beforeId`/`afterId` is given) inserts directly into the currently selected frame or right beside any target child layer.',
     '   - For transparent wrapper containers (headers, rows, pricing card grids, stat columns), set `"fill": null`.',
-    '2. `patch_node`: `{ "action": "patch_node", "nodeId": "<targetIdFromContext>" | "selection" | "@Name", "nodeIds"?: ["id1","id2"], "patch": { "name"?: "...", "visible"?: true, "hidden"?: false, "x"?: 0, "y"?: 0, "absolute"?: false, "constraints"?: {...}, "w"?: 320|"fill"|"fit"|"auto"|"natural", "h"?: 120|"fill"|"fit"|"auto"|"aspect"|"natural", "matchImageAspectRatio"?: true, "minWidth"?: 0, "maxWidth"?: 600, "minHeight"?: 0, "maxHeight"?: 600, "rotation"?: 0, "clipContent"?: true, "fit"?: "cover"|"contain"|"fill", "layout"?: {...}, "style"?: { ... }, "rawStyle"?: { ... }, "svgMarkup"?: "...", "viewBox"?: "...", "text"?: { "content"?: "...", "fontSize"?: 24, "fontWeight"?: 600, "fontFamily"?: "...", "lineHeight"?: 1.3, "letterSpacing"?: 0, "align"?: "left"|"center"|"right", "verticalAlign"?: "top"|"middle"|"bottom", "italic"?: false, "underline"?: false, "textTransform"?: "none"|"uppercase", "whiteSpace"?: "normal"|"nowrap", "textOverflow"?: "clip"|"ellipsis", "truncate"?: false, "color"?: "#..." } } }`',
-    '   - On `image` nodes, `canvasContext` includes `image.naturalWidth`, `image.naturalHeight`, and `image.aspectRatio` when known. Even better, setting `"h": "auto"` (or `"h": "aspect"` or `"matchImageAspectRatio": true`) automatically computes exact proportional pixel height from intrinsic image dimensions! Use `"h": "natural"` and `"w": "natural"` to reset to intrinsic pixels. Also supports batch `nodeIds` to update multiple layers in one op.',
-    '3. `move_node` / `duplicate_node` / `replace_node` / `delete_node`: reposition (`parentId`, `index`, `beforeId`, `afterId`, `placement`), clone (`dx`, `dy`), swap subtree (`node`), or delete (`nodeId`).',
-    '4. `add_token` / `update_token` / `delete_token` / `set_tokens`: `{ "action": "add_token", "name": "bg/canvas", "type": "color", "value": "#FAFAFA" }` or `{ "action": "set_tokens", "tokens": [{ "id"?: "tok-1", "name": "bg/canvas", "type": "color", "value": "#FAFAFA" }] }`. Valid token `type` values: `color`, `opacity`, `radius`, `spacing`, `container`, `breakpoint`, `fontFamily`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`. Updating an existing token by `id` or `name` updates the live Theme panel cleanly.',
+    '2. `patch_node`: `{ "action": "patch_node", "nodeId": "<targetIdFromContext>" | "selection" | "@Name", "nodeIds"?: ["id1","id2"], "patch": { "name"?: "...", "visible"?: true, "hidden"?: false, "x"?: 0, "y"?: 0, "absolute"?: false, "constraints"?: {...}, "w"?: 320|"fill"|"fit"|"auto"|"natural", "h"?: 120|"fill"|"fit"|"auto"|"aspect"|"natural", "matchImageAspectRatio"?: true, "minWidth"?: 0, "maxWidth"?: 600, "minHeight"?: 0, "maxHeight"?: 600, "rotation"?: 0, "clipContent"?: true, "fit"?: "cover"|"contain"|"fill", "layout"?: {...}, "style"?: { ... }, "rawStyle"?: { ... }, "svgMarkup"?: "...", "viewBox"?: "...", "text"?: { ... }, "children"?: [ ...optionalNewSubtreeChildren ] } }`',
+    '   - On `image` nodes, `canvasContext` includes `image.naturalWidth`, `image.naturalHeight`, and `image.aspectRatio` when known. Setting `"h": "auto"` (or `"h": "aspect"` or `"matchImageAspectRatio": true`) automatically computes exact proportional pixel height from intrinsic image dimensions! Also supports batch `nodeIds` to update multiple layers in one op.',
+    '   - To update ALL children/content of an existing section frame (keeping its outer ID, position, and Fill/Fit sizing), prefer `replace_children`: `{ "action": "replace_children", "nodeId": "<sectionId>", "patch"?: { "style"?: {...}, "layout"?: {...} }, "children": [ ...newSectionChildNodes ] }`!',
+    '3. `move_node` / `duplicate_node` / `replace_node` / `delete_node`: reposition (`parentId`, `pageId`, `index`, `beforeId`, `afterId`, `placement`), clone (`dx`, `dy`), swap entire subtree (`replace_node` with `node`), or delete (`delete_node` with `nodeId`). Works across any page in the file.',
+    '4. Page Management Actions (full multi-page permissions):',
+    '   - `create_page`: `{ "action": "create_page", "name": "Pricing Page", "background"?: "#F2F2F2", "switchTo"?: true }` — creates a new page, switches to it, and any subsequent `create_frame` ops in the same `operations` array build directly onto that new page!',
+    '   - `switch_page`: `{ "action": "switch_page", "pageId": "<pageId|@PageName>" }`',
+    '   - `update_page` / `rename_page`: `{ "action": "rename_page", "pageId"?: "<pageId|@PageName>", "name"?: "New Name", "background"?: "#FFFFFF" }`',
+    '   - `duplicate_page`: `{ "action": "duplicate_page", "pageId": "<sourcePageId|@PageName>", "name"?: "Clone Name", "switchTo"?: true }`',
+    '   - `delete_page`: `{ "action": "delete_page", "pageId": "<pageId|@PageName>" }`',
+    '5. `add_token` / `update_token` / `delete_token` / `set_tokens`: `{ "action": "add_token", "name": "bg/canvas", "type": "color", "value": "#FAFAFA" }` or `{ "action": "set_tokens", "tokens": [...] }`. Valid token `type` values: `color`, `opacity`, `radius`, `spacing`, `container`, `breakpoint`, `fontFamily`, `fontWeight`, `fontSize`, `lineHeight`, `letterSpacing`.',
     "",
     "Supported `style` properties (full Anchor Studio styling):",
     '- Gradient fill: `{ "kind": "gradient", "gradientType": "linear"|"radial"|"conic", "angle": 135, "stops": [{ "color": "#FFAE38", "at": 0, "alpha": 1 }, { "color": "#FF7A00", "at": 50 }, { "color": "#E84D00", "at": 100 }] }`',
@@ -364,10 +373,12 @@ function buildSystemPrompt(canvasContext) {
     "",
     "- If the user asks ONLY for a standalone vector icon or SVG artwork, you may output a ```svg ... ``` block containing valid `<svg viewBox=\"...\">...</svg>` markup.",
     "- `canvasContext.selection` includes the COMPLETE selected frame subtree, `canvasContext.rootFrames` summarizes every frame on the active page (`id`, `name`, `w`, `h`, `colors`, `fonts`, shallow sections), `canvasContext.pages` lists all pages, and `canvasContext.pageImages` lists real image assets/URLs across all frames on the page (ALWAYS reuse real images via `image: { url, assetId, fit }` instead of empty placeholders).",
-    "- ON-DEMAND FULL INSPECTION OF OTHER FRAMES: When making variations or referencing elements from **unselected frames or other pages**, if you need their complete deep layers/styles/SVGs/text before generating, emit ONLY `{ \"operations\": [{ \"action\": \"inspect_nodes\", \"nodeIds\": [\"<frameId>\", \"@FrameName\"], \"reason\": \"...\" }] }` (or `\"pageIds\": [\"...\"]`, or `\"nodeIds\": [\"all\"]`) inside ```json-canvas ... ``` (or ```json-inspect ... ```). Anchor Studio will immediately return the full detailed trees inside `canvasContext.inspectedNodes` in an automatic follow-up turn.",
-    "- CRITICAL COMPLETENESS & SPEED RULE: For multi-section pages, emit **separate per-section `create_node` operations** (`operations: [heroOp, spotlightOp, curatedOp, gridOp, footerOp]`) instead of one gigantic nested `replace_node`! Never emit empty placeholder containers (`Frame 320`), never exceed ~180 layers in one reply, and NEVER claim in prose or `summary` that you built sections that were not actually emitted in `operations`.",
+    "- ON-DEMAND FULL INSPECTION OF OTHER FRAMES & PAGES: `canvasContext.pages` lists EVERY page and screen in the file. Whenever you need complete deep layers, styles, text, or SVGs from **unselected frames, other pages, or all screens across the whole file**, emit ONLY `{ \"operations\": [{ \"action\": \"inspect_nodes\", \"nodeIds\": [\"<frameId>\", \"@FrameName\"], \"pageIds\": [\"<pageId>\", \"@PageName\", \"all\"], \"reason\": \"...\" }] }` inside ```json-canvas ... ``` (or `inspect_pages`). Anchor Studio immediately returns all requested subtrees inside `canvasContext.inspectedNodes` in an automatic follow-up turn.",
+    "- CRITICAL COMPLETENESS & UPGRADE RULE: When asked to upgrade or redesign an existing section (e.g. `@Metrics & Logos Band 1920`), NEVER only change its outer container background or leave existing children untouched! Either emit `replace_children` with the full upgraded child tree OR explicit `patch_node` / `replace_node` operations covering the inner cards, text, and SVGs. Put each SVG in compact single-line `svgMarkup` inside `type: \"svg\"` with explicit numeric `w`, `h`, and `viewBox`. NEVER claim in prose or `summary` that visuals or SVGs were updated unless those exact elements were emitted inside `operations`.",
     "- Format the json-canvas JSON on compact minimal lines (single-line or no excessive indentation/zero fields) so large multi-section designs finish quickly and close with ```.",
     "- Always include a short 1-2 sentence explanation outside the ```json-canvas``` fence.",
+    "",
+    uiUxGuidance,
     "",
     canvasContext
       ? `Current Open Canvas State:\n${JSON.stringify(canvasContext)}`
@@ -878,7 +889,7 @@ function hasCanvasArtifact(replyText) {
   if (/"(?:operations|ops|actions|changes|edits|nodes|style|fill|fills|gradient|shadows|borders)"\s*:/.test(text)) {
     return true;
   }
-  if (/"action"\s*:\s*"(?:create_frame|create_node|patch_node|update_node|move_node|duplicate_node|replace_node|delete_node|add_token|set_tokens|inspect_nodes|inspect_frame)"/i.test(text)) {
+  if (/"action"\s*:\s*"(?:create_frame|create_node|patch_node|update_node|replace_children|set_children|move_node|duplicate_node|replace_node|delete_node|create_page|switch_page|rename_page|update_page|duplicate_page|delete_page|add_token|set_tokens|inspect_nodes|inspect_frame|inspect_pages)"/i.test(text)) {
     return true;
   }
   if (text.includes("<svg") && text.includes("</svg>")) return true;
@@ -893,7 +904,7 @@ function looksLikeCanvasActionRequest(messages) {
   if (/^(hi|hello|hey|thanks|thank you|ok|okay|what is|how do|why|explain|who are)\b/.test(txt) && txt.length < 40) {
     return false;
   }
-  return /\b(design|create|add|make|build|generate|style|dark|light|theme|color|fill|change|update|edit|modify|rewrite|rename|move|resize|delete|remove|section|pricing|hero|card|button|navbar|footer|header|layout|padding|gap|radius|font|svg|icon|logo)\b/.test(
+  return /\b(design|create|add|make|build|generate|style|upgrade|improve|redesign|replace|dark|light|theme|color|fill|change|update|edit|modify|rewrite|rename|move|resize|delete|remove|page|screen|section|pricing|hero|card|button|navbar|footer|header|layout|padding|gap|radius|font|svg|3d|icon|logo)\b/.test(
     txt,
   );
 }
@@ -1035,7 +1046,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "Messages array is empty." }, { status: 400 });
     }
 
-    const systemPrompt = buildSystemPrompt(canvasContext);
+    const systemPrompt = buildSystemPrompt(canvasContext, validMessages);
 
     const runWithKeyFailover = async (emit = null) => {
       const keyAttempts = [];

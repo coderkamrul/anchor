@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import {
+  clearFileBlobs,
+  commitFileBlobChunks,
   d1First,
   d1Query,
   deleteManyFromR2,
@@ -8,8 +10,10 @@ import {
   getSessionUser,
   isD1Configured,
   isR2Configured,
+  prepareD1ColumnPayload,
   r2KeyFromUrl,
   safeR2Segment,
+  unpackD1JsonField,
 } from "@/lib/cloudflare-server";
 import { collectMediaUrlsFromDoc } from "@/lib/doc-assets";
 import { docToRow, rowToDoc, rowToMeta } from "@/lib/rows";
@@ -39,6 +43,21 @@ function hydrateRow(raw) {
     share: parseJson(raw.share, undefined),
     doc: parseJson(raw.doc, undefined),
     versions: parseJson(raw.versions, []),
+  };
+}
+
+async function hydrateFullRow(raw) {
+  if (!raw) return null;
+  const [doc, versions] = await Promise.all([
+    unpackD1JsonField(raw.id, "doc", raw.doc, undefined),
+    unpackD1JsonField(raw.id, "versions", raw.versions, []),
+  ]);
+  return {
+    ...raw,
+    archived: Boolean(raw.archived),
+    share: parseJson(raw.share, undefined),
+    doc,
+    versions: Array.isArray(versions) ? versions : [],
   };
 }
 
@@ -144,7 +163,7 @@ export async function GET(request, { params }) {
     const shareToken = new URL(request.url).searchParams.get("share") || "";
     const user = await getSessionUser();
     const raw = await d1First("SELECT * FROM files WHERE id = ? LIMIT 1", [id]);
-    const row = hydrateRow(raw);
+    const row = await hydrateFullRow(raw);
 
     if (!row) {
       return NextResponse.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
@@ -186,8 +205,12 @@ export async function GET(request, { params }) {
       const upgraded = createScratchpadDoc(row.id, row.title || "Scratchpad");
       row.doc = upgraded;
       const now = new Date().toISOString();
+      const packed = prepareD1ColumnPayload("doc", upgraded);
+      if (packed.pendingChunks) {
+        await commitFileBlobChunks(id, "doc", packed.pendingChunks);
+      }
       await d1Query("UPDATE files SET doc = ?, updated_at = ? WHERE id = ?", [
-        JSON.stringify(upgraded),
+        packed.columnJson,
         now,
         id,
       ]);
@@ -236,7 +259,9 @@ export async function PUT(request, { params }) {
 
     const existingRaw = await d1First(
       `SELECT id, owner_id, title, share, archived, swatch, created_at, updated_at,
-              json_extract(doc, '$.isScratchpad') AS is_scratchpad
+              json_extract(doc, '$.isScratchpad') AS is_scratchpad,
+              json_extract(doc, '$.__blob') AS doc_is_blob,
+              json_extract(versions, '$.__blob') AS versions_is_blob
        FROM files WHERE id = ? LIMIT 1`,
       [id],
     );
@@ -260,10 +285,17 @@ export async function PUT(request, { params }) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
       }
       const versions = Array.isArray(body.versions) ? body.versions : [];
+      const packed = prepareD1ColumnPayload("versions", versions);
+      if (packed.pendingChunks) {
+        await commitFileBlobChunks(id, "versions", packed.pendingChunks);
+      }
       await d1Query(
         "UPDATE files SET versions = ?, updated_at = ? WHERE id = ?",
-        [JSON.stringify(versions), now, id],
+        [packed.columnJson, now, id],
       );
+      if (!packed.pendingChunks && existing.versions_is_blob) {
+        await clearFileBlobs(id, "versions");
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -307,7 +339,11 @@ export async function PUT(request, { params }) {
         isOwner: access.isOwner,
         updatedAt: now,
       };
-      if (nextThumbnail) {
+      const safeMetaThumbnail =
+        nextThumbnail && Buffer.byteLength(nextThumbnail, "utf8") <= 240 * 1024
+          ? nextThumbnail
+          : undefined;
+      if (safeMetaThumbnail) {
         await d1Query(
           `UPDATE files
            SET title = ?, archived = ?, share = ?, swatch = ?, updated_at = ?, doc = json_set(COALESCE(doc, '{}'), '$.thumbnail', ?)
@@ -318,7 +354,7 @@ export async function PUT(request, { params }) {
             JSON.stringify(nextMeta.share),
             nextMeta.swatch ?? null,
             now,
-            nextThumbnail,
+            safeMetaThumbnail,
             id,
           ],
         );
@@ -359,14 +395,19 @@ export async function PUT(request, { params }) {
     };
     const row = docToRow({ ...doc, id, updatedAt: now }, meta, ownerId);
 
+    const packed = prepareD1ColumnPayload("doc", row.doc);
+
     if (existing) {
+      if (packed.pendingChunks) {
+        await commitFileBlobChunks(id, "doc", packed.pendingChunks);
+      }
       await d1Query(
         `UPDATE files
          SET title = ?, doc = ?, share = ?, archived = ?, swatch = ?, updated_at = ?
          WHERE id = ?`,
         [
           row.title,
-          JSON.stringify(row.doc),
+          packed.columnJson,
           JSON.stringify(row.share),
           row.archived ? 1 : 0,
           row.swatch ?? null,
@@ -374,7 +415,19 @@ export async function PUT(request, { params }) {
           id,
         ],
       );
+      if (!packed.pendingChunks && existing.doc_is_blob) {
+        await clearFileBlobs(id, "doc");
+      }
     } else {
+      const initialDocJson = packed.pendingChunks
+        ? JSON.stringify({
+            ...packed.stubMeta,
+            __blob: true,
+            kind: "doc",
+            chunks: 0,
+            encoding: "gz-base64",
+          })
+        : packed.columnJson;
       await d1Query(
         `INSERT INTO files (id, owner_id, title, doc, versions, share, archived, swatch, created_at, updated_at)
          VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)`,
@@ -382,7 +435,7 @@ export async function PUT(request, { params }) {
           row.id,
           user.id,
           row.title,
-          JSON.stringify(row.doc),
+          initialDocJson,
           JSON.stringify(row.share),
           row.archived ? 1 : 0,
           row.swatch ?? null,
@@ -390,6 +443,21 @@ export async function PUT(request, { params }) {
           now,
         ],
       );
+      if (packed.pendingChunks) {
+        try {
+          await commitFileBlobChunks(id, "doc", packed.pendingChunks);
+          await d1Query("UPDATE files SET doc = ? WHERE id = ?", [
+            packed.columnJson,
+            id,
+          ]);
+        } catch (blobErr) {
+          await d1Query("DELETE FROM files WHERE id = ? AND owner_id = ?", [
+            id,
+            user.id,
+          ]).catch(() => {});
+          throw blobErr;
+        }
+      }
     }
 
     return NextResponse.json({
@@ -403,9 +471,16 @@ export async function PUT(request, { params }) {
     });
   } catch (err) {
     console.error("canvas-tool: D1 saveFile failed", err);
+    const msg = err?.message || "Failed to save file";
+    const isTooBig = /SQLITE_TOOBIG|too big/i.test(msg);
     return NextResponse.json(
-      { error: err?.message || "Failed to save file" },
-      { status: 500 },
+      {
+        error: isTooBig
+          ? "File exceeds cloud database size limit — remove or compress large embedded images"
+          : msg,
+        code: isTooBig ? "SQLITE_TOOBIG" : undefined,
+      },
+      { status: isTooBig ? 413 : 500 },
     );
   }
 }
@@ -425,7 +500,10 @@ export async function DELETE(_request, { params }) {
 
     const { id } = await params;
     const existingRaw = await d1First(
-      `SELECT owner_id, title, doc, json_extract(doc, '$.isScratchpad') AS is_scratchpad
+      `SELECT owner_id, title, doc,
+              json_extract(doc, '$.isScratchpad') AS is_scratchpad,
+              json_extract(doc, '$.__blob') AS doc_is_blob,
+              json_extract(versions, '$.__blob') AS versions_is_blob
        FROM files WHERE id = ? LIMIT 1`,
       [id],
     );
@@ -442,10 +520,27 @@ export async function DELETE(_request, { params }) {
       );
     }
 
+    // Unpack doc before deleting so R2 media cleanup finds URLs even in
+    // compressed or blob-chunked documents.
+    let parsedDocForR2 = null;
+    if (isR2Configured()) {
+      try {
+        parsedDocForR2 = await unpackD1JsonField(id, "doc", existingRaw.doc, null);
+      } catch (unpackErr) {
+        console.warn("canvas-tool: doc unpack for R2 cleanup skipped", unpackErr);
+      }
+    }
+
     await d1Query("DELETE FROM files WHERE id = ? AND owner_id = ?", [
       id,
       user.id,
     ]);
+
+    try {
+      await clearFileBlobs(id);
+    } catch (blobErr) {
+      console.warn("canvas-tool: file_blobs cleanup on file delete failed", blobErr);
+    }
 
     if (isR2Configured()) {
       try {
@@ -454,9 +549,8 @@ export async function DELETE(_request, { params }) {
         const mediaRoot = getR2MediaFolder();
         await deletePrefixFromR2(`${mediaRoot}/${ownerSeg}/${projectSeg}/`);
 
-        const parsedDoc = parseJson(existingRaw.doc, null);
-        if (parsedDoc) {
-          const urls = collectMediaUrlsFromDoc(parsedDoc);
+        if (parsedDocForR2) {
+          const urls = collectMediaUrlsFromDoc(parsedDocForR2);
           const legacyKeys = urls
             .map((u) => r2KeyFromUrl(u))
             .filter(

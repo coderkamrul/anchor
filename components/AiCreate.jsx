@@ -688,8 +688,13 @@ function applyPayloadToLiveCanvas(payload, preferredIds = []) {
   const result = st.applyAiDocChanges((doc, page) =>
     applyCanvasPayloadToDoc(doc, page, payload, origin, preferredIds),
   );
-  if (result?.appliedCount > 0 && result?.createdBounds && st.canvasSize?.w > 200) {
-    // Focus viewport smoothly on the newly created root or nested section so it is immediately visible
+  if (
+    result?.appliedCount > 0 &&
+    (result?.createdRootIds?.length > 0 || result?.nextActivePageId) &&
+    result?.createdBounds &&
+    st.canvasSize?.w > 200
+  ) {
+    // Focus viewport smoothly on newly created root frames or switched pages
     const fitted = G.fitViewport(result.createdBounds, st.canvasSize, 72, {
       left: 260,
       right: st.aiWidgetMode === "sidebar" ? (st.aiSidebarWidth || 360) + 290 : 290,
@@ -703,9 +708,18 @@ function applyPayloadToLiveCanvas(payload, preferredIds = []) {
     });
   }
   if (result?.appliedCount > 0) {
-    st.showToast?.({ message: result.summary || "Updated canvas" });
+    const skippedNote =
+      Array.isArray(result.failedOps) && result.failedOps.length > 0
+        ? ` (${result.failedOps.length} skipped)`
+        : "";
+    st.showToast?.({ message: `${result.summary || "Updated canvas"}${skippedNote}` });
   } else if (payload) {
-    st.showToast?.({ message: "Could not match target node for canvas update" });
+    const errDetail = result?.failedOps?.[0]?.reason;
+    st.showToast?.({
+      message: errDetail
+        ? `Canvas update skipped: ${errDetail}`
+        : "Could not match target node for canvas update",
+    });
   }
   return result;
 }
@@ -904,6 +918,7 @@ async function sendAiPrompt(
     let loopContext = canvasContext;
     const accumulatedInspected = [];
     const seenInspectedIds = new Set();
+    let autoRepairAttempts = 0;
 
     const extractLiveVisibleProse = (raw) => {
       const cleaned = String(raw || "")
@@ -942,7 +957,11 @@ async function sendAiPrompt(
           const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
           if (resApply?.appliedCount > 0) {
             appliedCount += resApply.appliedCount;
-            appliedBadge = resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`;
+            const skippedSuffix =
+              Array.isArray(resApply.failedOps) && resApply.failedOps.length > 0
+                ? ` · ${resApply.failedOps.length} skipped (${resApply.failedOps[0].reason})`
+                : "";
+            appliedBadge = `${resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`}${skippedSuffix}`;
           }
         }
         if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
@@ -1015,7 +1034,7 @@ async function sendAiPrompt(
     };
 
     try {
-      for (let round = 0; round < 3; round += 1) {
+      for (let round = 0; round < 4; round += 1) {
         res = null;
         data = null;
         streamedRawContent = "";
@@ -1129,7 +1148,7 @@ async function sendAiPrompt(
             : mergedThinking;
         }
 
-        if (res?.ok && data?.ok && round < 2) {
+        if (res?.ok && data?.ok && round < 3) {
           const check = parseAiCanvasArtifacts(data.reply);
           const hasMutatingOps = Boolean(
             check.canvasPayload || check.svgMarkups?.length > 0 || check.htmlMarkup,
@@ -1161,7 +1180,68 @@ async function sendAiPrompt(
               { role: "assistant", text: data.reply },
               {
                 role: "user",
-                text: `[Canvas inspection complete for ${labelList}: full layer trees, styles, typography, and assets are now in canvasContext.inspectedNodes (${fetched.length} frame(s)). Now execute the complete requested design changes directly inside a json-canvas block.]`,
+                text: `[Canvas inspection complete for ${labelList}: full layer trees, styles, typography, and assets across pages are now in canvasContext.inspectedNodes (${fetched.length} frame(s)). Now execute the complete requested design changes directly inside a json-canvas block.]`,
+              },
+            ];
+            thinkingEndedAt = null;
+            resetIdleTimer();
+            continue;
+          }
+
+          // Dry-run validate canvas mutations before accepting final reply; auto-repair once if silent 0-op failure
+          const latestStForDry = useEditorStore.getState();
+          let dryFailedSummary = "";
+          if (!hasMutatingOps) {
+            const claimedCanvasEdit =
+              targetedLayers.length > 0 ||
+              /\b(i've|i have|styled|added|created|updated|upgraded|changed|applied|built|designed|replaced)\b[\s\S]{0,90}\b(frame|section|card|pricing|button|node-\d+|layer|text|fill|color|svg|page|screen|canvas)\b/i.test(
+                check.displayText || "",
+              );
+            if (claimedCanvasEdit) {
+              dryFailedSummary =
+                "Your previous reply described canvas/page updates without emitting an executable ```json-canvas``` payload.";
+            }
+          } else if (check.canvasPayload && !check.svgMarkups?.length && !check.htmlMarkup && latestStForDry.doc) {
+            const dryDoc = structuredClone(latestStForDry.doc);
+            const dryPage = dryDoc.pages?.find((p) => p.id === latestStForDry.activePageId) || dryDoc.pages?.[0];
+            if (dryPage) {
+              const dryOrigin = G.screenToCanvas(latestStForDry.viewport, {
+                x: latestStForDry.canvasSize.w / 2,
+                y: latestStForDry.canvasSize.h / 2,
+              });
+              const dryRes = applyCanvasPayloadToDoc(
+                dryDoc,
+                dryPage,
+                check.canvasPayload,
+                dryOrigin,
+                preferredIds,
+              );
+              if (dryRes.appliedCount === 0) {
+                const reasonText = (dryRes.failedOps || [])
+                  .slice(0, 3)
+                  .map((f) => `${f.action}(${f.target || "?"}): ${f.reason}`)
+                  .join("; ");
+                dryFailedSummary = reasonText
+                  ? `0 operations could be applied (${reasonText}).`
+                  : "Your json-canvas payload applied 0 operations on the live document.";
+              }
+            }
+          }
+
+          if (dryFailedSummary && autoRepairAttempts < 1) {
+            autoRepairAttempts += 1;
+            updateShared({
+              busyStage: "Verifying & retrying canvas payload…",
+              busyStreamText: "",
+              busyActionCount: 0,
+              busyLayerCount: 0,
+            });
+            loopMessages = [
+              ...loopMessages,
+              { role: "assistant", text: data.reply },
+              {
+                role: "user",
+                text: `[System canvas verification failed: ${dryFailedSummary} Emit the corrected, complete \`\`\`json-canvas\`\`\` JSON block now using exact nodeIds/pageIds from canvasContext (for rewriting section contents inside an existing container frame, use "replace_children" or "patch_node" with "children").]`,
               },
             ];
             thinkingEndedAt = null;

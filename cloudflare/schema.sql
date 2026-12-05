@@ -61,6 +61,14 @@ CREATE INDEX IF NOT EXISTS files_owner_id_idx
 CREATE INDEX IF NOT EXISTS files_owner_updated_idx
   ON files (owner_id, updated_at DESC);
 
+CREATE TABLE IF NOT EXISTS file_blobs (
+  file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (file_id, kind, chunk_index)
+);
+
 CREATE TABLE IF NOT EXISTS workspaces (
   owner_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL DEFAULT 'Anchor Studio',
