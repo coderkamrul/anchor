@@ -1576,6 +1576,7 @@ export default function CanvasNode({
   const docAllNodes = externalDoc?.nodes ?? storeAllNodes;
   const activeComponentId = useEditorStore((s) => s.activeComponentId);
   const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
+  const statePreviewEnabled = useEditorStore((s) => s.statePreviewEnabled);
   const selectionIds = useEditorStore((s) => s.selection);
   const isSelected = selectionIds.includes(rawNode?.id);
   const isPreviewMode = useContext(PreviewModeContext);
@@ -1613,11 +1614,12 @@ export default function CanvasNode({
       !isPreviewMode && !activeComponentId && isDescendantSelected && inspectorStateKey !== "initial"
         ? inspectorStateKey
         : null;
+    const allowMouseState = Boolean(isPreviewMode || statePreviewEnabled);
     const targetStateRootId =
       (forcedCompKey === "pressed" && pressedState?.enabled && pressedState?.rootNodeId) ||
       (forcedCompKey === "hover" && hoverState?.enabled && hoverState?.rootNodeId) ||
-      (instancePressed && pressedState?.enabled && pressedState?.rootNodeId) ||
-      (instanceHovered && hoverState?.enabled && hoverState?.rootNodeId) ||
+      (allowMouseState && instancePressed && pressedState?.enabled && pressedState?.rootNodeId) ||
+      (allowMouseState && instanceHovered && hoverState?.enabled && hoverState?.rootNodeId) ||
       activeVariation?.states?.initial?.rootNodeId ||
       null;
 
@@ -1705,13 +1707,14 @@ export default function CanvasNode({
     !isPreviewMode && !activeComponentId && isSelected && inspectorStateKey !== "initial"
       ? inspectorStateKey
       : null;
-  const isGroupHover = nodeHoverSt?.trigger === "parent" && parentGroupHover?.hovered;
-  const isGroupPressed = nodePressedSt?.trigger === "parent" && parentGroupHover?.pressed;
+  const allowMouseState = Boolean(isPreviewMode || statePreviewEnabled);
+  const isGroupHover = allowMouseState && nodeHoverSt?.trigger === "parent" && parentGroupHover?.hovered;
+  const isGroupPressed = allowMouseState && nodePressedSt?.trigger === "parent" && parentGroupHover?.pressed;
   const activeNodeState =
     (forcedEditorKey === "pressed" && nodePressedSt?.enabled && nodePressedSt) ||
     (forcedEditorKey === "hover" && nodeHoverSt?.enabled && nodeHoverSt) ||
-    ((instancePressed || isGroupPressed) && nodePressedSt?.enabled && nodePressedSt) ||
-    ((instanceHovered || isGroupHover) && nodeHoverSt?.enabled && nodeHoverSt) ||
+    (allowMouseState && (instancePressed || isGroupPressed) && nodePressedSt?.enabled && nodePressedSt) ||
+    (allowMouseState && (instanceHovered || isGroupHover) && nodeHoverSt?.enabled && nodeHoverSt) ||
     null;
 
   const nodeStateTransitionCfg =
@@ -1729,7 +1732,7 @@ export default function CanvasNode({
   const effectiveTransitionCss = nodeTransitionCss || instanceTransitionCss;
 
   const nodeMouseHandlers =
-    hasNodeStates || hasInteractiveVariant
+    allowMouseState && (hasNodeStates || hasInteractiveVariant)
       ? {
           onMouseEnter: () => setInstanceHovered(true),
           onMouseLeave: () => {
@@ -1744,7 +1747,7 @@ export default function CanvasNode({
   const masterKey = rawNode?.masterNodeId || rawNode?.id;
   const ovPatch = activeInstanceOverrides && masterKey ? activeInstanceOverrides[masterKey] : null;
   const instOv = rawNode?.instanceOverrides;
-  const isAlternateCompState = Boolean(instanceHovered || instancePressed);
+  const isAlternateCompState = Boolean(allowMouseState && (instanceHovered || instancePressed));
   const baseWithOv = ovPatch
     ? {
         ...rawNode,
@@ -1754,6 +1757,8 @@ export default function CanvasNode({
         ...(ovPatch.layout ? { layout: { ...(rawNode.layout || {}), ...ovPatch.layout } } : {}),
         ...(ovPatch.size ? { size: { ...(rawNode.size || {}), ...ovPatch.size } } : {}),
         ...(rawNode.link?.url ? { link: rawNode.link } : {}),
+        ...(instOv?.childIds ? { childIds: rawNode.childIds } : {}),
+        ...(instOv?.position ? { position: instOv.position, x: instOv.position.x, y: instOv.position.y } : {}),
         ...(!isAlternateCompState && instOv
           ? {
               ...(instOv.style ? { style: { ...(ovPatch.style || rawNode.style || {}), ...instOv.style } } : {}),
@@ -2877,7 +2882,7 @@ export default function CanvasNode({
           (sn?.states?.pressed?.enabled && sn.states.pressed.trigger === "parent")
         );
       });
-    const hasInteractiveState = hasInteractiveVariant || hasNodeStates || hasGroupHoverChildren;
+    const hasInteractiveState = allowMouseState && (hasInteractiveVariant || hasNodeStates || hasGroupHoverChildren);
 
     const innerFrameBody = (
       <div

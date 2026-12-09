@@ -102,6 +102,7 @@ import {
   Gauge,
   Copy,
   Link2,
+  Play,
 } from "lucide-react";
 import { ScrubbableNumberInput, startScrubbing } from "./ScrubbableNumberInput";
 import { ColorOpacityInput } from "./ColorOpacityInput";
@@ -8369,6 +8370,8 @@ export default function Inspector() {
   const activeVariationId = useEditorStore((s) => s.activeVariationId);
   const activeStateKey = useEditorStore((s) => s.activeStateKey);
   const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
+  const statePreviewEnabled = useEditorStore((s) => s.statePreviewEnabled);
+  const toggleStatePreview = useEditorStore((s) => s.toggleStatePreview);
   const setNodePosition = useEditorStore((s) => s.setNodePosition);
   const setNodeSizing = useEditorStore((s) => s.setNodeSizing);
   const setNodeRotation = useEditorStore((s) => s.setNodeRotation);
@@ -8568,14 +8571,18 @@ export default function Inspector() {
         <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold text-[var(--text-1)]">State</span>
-            {(rawSingleNode.states?.hover?.enabled ||
-              rawSingleNode.states?.pressed?.enabled ||
-              instVariation?.states?.hover?.enabled ||
-              instVariation?.states?.pressed?.enabled) && (
-              <span className="text-[10px] font-medium text-[#7C3AED] dark:text-[#C4B5FD]">
-                Interactive
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={toggleStatePreview}
+              title={statePreviewEnabled ? "Interactive canvas preview ON (click to disable)" : "Preview hover & pressed effects on canvas"}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors cursor-pointer ${
+                statePreviewEnabled
+                  ? "bg-[#7C3AED] text-white border-[#7C3AED] shadow-xs"
+                  : "bg-[var(--surface-content)] text-[var(--text-2)] border-[var(--line)] hover:text-[var(--text-1)] hover:border-[#7C3AED]/50"
+              }`}
+            >
+              <Play size={11} className={statePreviewEnabled ? "fill-current" : ""} />
+            </button>
           </div>
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-content)] p-1 border border-[var(--line)]">
             {[

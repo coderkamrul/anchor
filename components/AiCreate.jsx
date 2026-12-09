@@ -1884,7 +1884,7 @@ function ChatMessageList({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 select-text cursor-text">
       {(messages || []).map((m) => {
         const isUser = m.role === "user";
 

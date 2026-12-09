@@ -130,7 +130,7 @@ export default function FramePreviewModal() {
     120,
     Math.round(Number(activeNode.size?.h?.px ?? activeNode.h ?? 900)),
   );
-  const frameH = Math.max(naturalH, measuredContentH || 0);
+  const frameH = measuredContentH || naturalH;
 
   let scale = 1;
   if (fitMode === "fit") {
@@ -334,7 +334,7 @@ export default function FramePreviewModal() {
       <div
         ref={stageRef}
         style={{ background: page?.background || "#18181B" }}
-        className={`flex-1 overflow-auto ${isActual100 ? "p-0" : "p-6"}`}
+        className="flex-1 overflow-auto p-0"
       >
         <div
           style={{
@@ -342,11 +342,6 @@ export default function FramePreviewModal() {
             height: Math.round(frameH * scale),
             margin: "0 auto",
             position: "relative",
-            boxShadow: isActual100 ? "none" : "0 24px 64px rgba(0,0,0,0.45)",
-            borderRadius:
-              !isActual100 && typeof activeNode.style?.radius === "number"
-                ? `${activeNode.style.radius * scale}px`
-                : undefined,
           }}
         >
           <div
@@ -354,7 +349,6 @@ export default function FramePreviewModal() {
             key={`${activeNode.id}-${reloadNonce}`}
             style={{
               width: frameW,
-              minHeight: naturalH,
               transform: `scale(${scale})`,
               transformOrigin: "top left",
               position: "relative",
