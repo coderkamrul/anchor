@@ -16,10 +16,17 @@
  * which hit-tests via the `data-node-id` attribute below.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Play } from "lucide-react";
+import { Code2, Play } from "lucide-react";
 
 const PreviewModeContext = createContext(false);
 export const PreviewModeProvider = PreviewModeContext.Provider;
+
+const ExternalDocContext = createContext(null);
+export const ExternalDocProvider = ExternalDocContext.Provider;
+
+const GroupHoverContext = createContext({ hovered: false, pressed: false });
+const VariantOverrideContext = createContext(null);
+const InheritedLinkContext = createContext(false);
 import { cleanAndNormalizeHtml, applyStyleToRange, normalizeElement } from "@/lib/richtext";
 import {
   buildFilterCss,
@@ -44,7 +51,8 @@ import {
   justifyContent,
   resolveNumeric,
 } from "@/lib/flex";
-import { useEditorStore } from "@/lib/store";
+import { getComponentVariations, useEditorStore } from "@/lib/store";
+import { subtreeIds } from "@/lib/geometry";
 import { probeImageIntrinsicSize } from "@/lib/ai-canvas";
 import { toReactStyleKey } from "@/lib/snapshot-import";
 import { gridContainerStyle, gridChildStyle } from "@/lib/grid";
@@ -738,8 +746,9 @@ function GuideOverlays({ node }) {
 }
 
 function FrameNameLabel({ node, isSelected }) {
-  if (!node || node.hidden || node.visible === false || node.style?.opacity === 0) return null;
+  if (!node || node.hidden || node.visible === false) return null;
   const patchNode = useEditorStore((s) => s.patchNode);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
   const zoom = useEditorStore((s) => s.viewport.zoom) || 1;
   const invZoom = 1 / zoom;
   const [isEditing, setIsEditing] = useState(false);
@@ -860,6 +869,8 @@ function FrameNameLabel({ node, isSelected }) {
     );
   }
 
+  if (activeComponentId) return null;
+
   return (
     <div style={containerStyle}>
       <div
@@ -919,6 +930,52 @@ function FrameNameLabel({ node, isSelected }) {
           )}
         </div>
 
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "4px",
+            flexShrink: 0,
+            pointerEvents: "auto",
+          }}
+        >
+        <button
+          type="button"
+          data-frame-code-btn={node.id}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            useEditorStore.getState().setCodeModalFrameId(node.id);
+          }}
+          title={`View Code for "${node.name || "Frame"}"`}
+          aria-label={`View Code for ${node.name || "Frame"}`}
+          style={{
+            pointerEvents: "auto",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "2px",
+            flexShrink: 0,
+            color: isSelected ? "var(--accent)" : "var(--text-2)",
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            cursor: "pointer",
+            transition: "color 120ms ease, opacity 120ms ease",
+          }}
+          className="hover:!text-[var(--text-1)]"
+        >
+          <Code2 size={13} strokeWidth={1.6} />
+        </button>
+
         <button
           type="button"
           data-frame-preview-btn={node.id}
@@ -955,12 +1012,13 @@ function FrameNameLabel({ node, isSelected }) {
         >
           <Play size={13} strokeWidth={1.6} />
         </button>
+        </div>
       </div>
     </div>
   );
 }
 
-function TextNodeContent({ node, tokens, common }) {
+function TextNodeContent({ node, tokens, common, interactiveHandlers = {} }) {
   const editingTextId = useEditorStore((s) => s.editingTextId);
   const setEditingTextId = useEditorStore((s) => s.setEditingTextId);
   const patchNodeText = useEditorStore((s) => s.patchNodeText);
@@ -1362,6 +1420,7 @@ function TextNodeContent({ node, tokens, common }) {
   );
 
   const isTextPreview = useContext(PreviewModeContext);
+  const isInsideLink = useContext(InheritedLinkContext);
   const rawProps = getRawStyleProps(node, isTextPreview);
   if (!isNowrap && rawProps.whiteSpace) {
     delete rawProps.whiteSpace;
@@ -1374,6 +1433,7 @@ function TextNodeContent({ node, tokens, common }) {
     <>
       <div
         data-node-id={node.id}
+        {...interactiveHandlers}
         onDoubleClick={(e) => {
           e.stopPropagation();
           useEditorStore.getState().setSelection([node.id]);
@@ -1454,7 +1514,7 @@ function TextNodeContent({ node, tokens, common }) {
             minHeight: isEditing ? "1em" : undefined,
             boxSizing: "border-box",
             userSelect: isEditing ? "text" : "none",
-            cursor: isEditing ? "text" : (common.cursor || "var(--cursor-default, default)"),
+            cursor: isEditing ? "text" : (isInsideLink && isTextPreview ? "pointer" : (common.cursor || "var(--cursor-default, default)")),
             outline: "none",
             whiteSpace: activeTruncate ? "nowrap" : (isNowrap ? "nowrap" : "pre-wrap"),
             overflow: (activeTruncate || isLineClamped || node.rawStyle?.overflow === "hidden") ? "hidden" : undefined,
@@ -1485,8 +1545,23 @@ function TextNodeContent({ node, tokens, common }) {
   );
 }
 
+function resolveSafeLinkUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (s.startsWith("#") || s.startsWith("/")) return s;
+  try {
+    const u = new URL(s, typeof window !== "undefined" ? window.location.origin : "https://anchor.local");
+    if (u.protocol === "http:" || u.protocol === "https:" || u.protocol === "mailto:") {
+      return s;
+    }
+  } catch {
+    if (!s.includes(":") && s.includes(".")) return `https://${s}`;
+  }
+  return null;
+}
+
 export default function CanvasNode({
-  node,
+  node: rawNode,
   nodes,
   tokens,
   assets = {},
@@ -1494,9 +1569,233 @@ export default function CanvasNode({
   zIndexOverride = null,
 }) {
   const editingTextId = useEditorStore((s) => s.editingTextId);
-  const isSelected = useEditorStore((s) => s.selection.includes(node?.id));
+  const externalDoc = useContext(ExternalDocContext);
+  const storeComponents = useEditorStore((s) => s.doc?.components);
+  const storeAllNodes = useEditorStore((s) => s.doc?.nodes);
+  const docComponents = externalDoc?.components ?? storeComponents;
+  const docAllNodes = externalDoc?.nodes ?? storeAllNodes;
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
+  const selectionIds = useEditorStore((s) => s.selection);
+  const isSelected = selectionIds.includes(rawNode?.id);
   const isPreviewMode = useContext(PreviewModeContext);
-  if (!node || node.hidden || node.visible === false || node.style?.opacity === 0) return null;
+  const isInsideLink = useContext(InheritedLinkContext);
+  const inheritedVariantOverrides = useContext(VariantOverrideContext);
+  const parentGroupHover = useContext(GroupHoverContext);
+  const [instanceHovered, setInstanceHovered] = useState(false);
+  const [instancePressed, setInstancePressed] = useState(false);
+
+  // Resolve interactive variation state (Initial / Hover / Pressed) for component instances
+  // both in Preview mode AND on the Page canvas (when not inside Component Canvas).
+  const compDef =
+    (isPreviewMode || !activeComponentId) &&
+    rawNode?.componentRef?.componentId &&
+    Array.isArray(docComponents)
+      ? docComponents.find((c) => c.id === rawNode.componentRef.componentId) || null
+      : null;
+
+  let activeInstanceOverrides = inheritedVariantOverrides;
+  let hasInteractiveVariant = false;
+  if (compDef) {
+    const variations = getComponentVariations(compDef);
+    const activeVariation =
+      variations.find((v) => v.id === rawNode.componentRef?.variationId) || variations[0];
+    const hoverState = activeVariation?.states?.hover;
+    const pressedState = activeVariation?.states?.pressed;
+    hasInteractiveVariant = Boolean(hoverState?.enabled || pressedState?.enabled);
+
+    const isDescendantSelected =
+      isSelected ||
+      (Array.isArray(selectionIds) &&
+        selectionIds.length > 0 &&
+        subtreeIds(nodes, rawNode.id).some((sid) => selectionIds.includes(sid)));
+    const forcedCompKey =
+      !isPreviewMode && !activeComponentId && isDescendantSelected && inspectorStateKey !== "initial"
+        ? inspectorStateKey
+        : null;
+    const targetStateRootId =
+      (forcedCompKey === "pressed" && pressedState?.enabled && pressedState?.rootNodeId) ||
+      (forcedCompKey === "hover" && hoverState?.enabled && hoverState?.rootNodeId) ||
+      (instancePressed && pressedState?.enabled && pressedState?.rootNodeId) ||
+      (instanceHovered && hoverState?.enabled && hoverState?.rootNodeId) ||
+      activeVariation?.states?.initial?.rootNodeId ||
+      null;
+
+    const targetTransition =
+      (instancePressed && pressedState?.enabled && pressedState?.transition) ||
+      (instanceHovered && hoverState?.enabled && hoverState?.transition) ||
+      hoverState?.transition ||
+      pressedState?.transition ||
+      { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)", delay: 0 };
+
+    const transitionCss = `all ${Math.max(0, Number(targetTransition.duration ?? 220))}ms ${targetTransition.easing || "cubic-bezier(0.22, 1, 0.36, 1)"} ${Math.max(0, Number(targetTransition.delay ?? 0))}ms`;
+
+    if (targetStateRootId && docAllNodes?.[targetStateRootId]) {
+      // Map masterNodeId -> this instance's local child node ID so childIds order
+      // (e.g. moving an icon before/after text in V2) maps cleanly onto the instance.
+      const masterToInstanceId = {};
+      for (const instId of subtreeIds(nodes, rawNode.id)) {
+        const instNode = nodes[instId];
+        if (instNode) {
+          masterToInstanceId[instNode.masterNodeId || instNode.id] = instNode.id;
+        }
+      }
+
+      const ovMap = { __transitionCss: transitionCss };
+      for (const sid of subtreeIds(docAllNodes, targetStateRootId)) {
+        const sn = docAllNodes[sid];
+        if (!sn) continue;
+        const mKey = sn.masterNodeId || sn.id;
+        const isStateRoot = sid === targetStateRootId;
+        const mappedChildIds = Array.isArray(sn.childIds)
+          ? sn.childIds
+              .map((cid) => {
+                const cMaster = docAllNodes[cid]?.masterNodeId || cid;
+                return masterToInstanceId[cMaster] || (docAllNodes[cid] ? cid : null);
+              })
+              .filter(Boolean)
+          : undefined;
+
+        ovMap[mKey] = {
+          style: sn.style,
+          ...(sn.text ? { text: sn.text } : {}),
+          ...(sn.layout ? { layout: sn.layout } : {}),
+          ...(sn.size ? { size: sn.size } : {}),
+          ...(sn.w != null ? { w: sn.w } : {}),
+          ...(sn.h != null ? { h: sn.h } : {}),
+          ...(sn.rawStyle ? { rawStyle: sn.rawStyle } : {}),
+          ...(sn.rotation != null ? { rotation: sn.rotation } : {}),
+          ...(sn.clipContent != null ? { clipContent: sn.clipContent } : {}),
+          ...(sn.path ? { path: sn.path } : {}),
+          ...(sn.svgMarkup ? { svgMarkup: sn.svgMarkup } : {}),
+          ...(sn.svgOuterHtml ? { svgOuterHtml: sn.svgOuterHtml } : {}),
+          ...(sn.viewBox ? { viewBox: sn.viewBox } : {}),
+          ...(sn.image ? { image: sn.image } : {}),
+          ...(sn.input ? { input: sn.input } : {}),
+          ...(sn.link?.url ? { link: sn.link } : {}),
+          ...(mappedChildIds
+            ? { childIds: mappedChildIds }
+            : {}),
+          ...(!isStateRoot
+            ? {
+                ...(sn.position ? { position: sn.position } : {}),
+                ...(sn.x != null ? { x: sn.x } : {}),
+                ...(sn.y != null ? { y: sn.y } : {}),
+                ...(sn.constraints ? { constraints: sn.constraints } : {}),
+              }
+            : {}),
+        };
+      }
+      activeInstanceOverrides = ovMap;
+    } else {
+      activeInstanceOverrides = null;
+    }
+  }
+
+  const instanceTransitionCss = activeInstanceOverrides?.__transitionCss || null;
+
+  // Per-node Hover / Pressed states (from Right Style Sidebar for any node on a Page)
+  const nodeHoverSt = rawNode?.states?.hover;
+  const nodePressedSt = rawNode?.states?.pressed;
+  const hasNodeStates = Boolean(
+    (isPreviewMode || !activeComponentId) &&
+      (nodeHoverSt?.enabled || nodePressedSt?.enabled),
+  );
+  const forcedEditorKey =
+    !isPreviewMode && !activeComponentId && isSelected && inspectorStateKey !== "initial"
+      ? inspectorStateKey
+      : null;
+  const isGroupHover = nodeHoverSt?.trigger === "parent" && parentGroupHover?.hovered;
+  const isGroupPressed = nodePressedSt?.trigger === "parent" && parentGroupHover?.pressed;
+  const activeNodeState =
+    (forcedEditorKey === "pressed" && nodePressedSt?.enabled && nodePressedSt) ||
+    (forcedEditorKey === "hover" && nodeHoverSt?.enabled && nodeHoverSt) ||
+    ((instancePressed || isGroupPressed) && nodePressedSt?.enabled && nodePressedSt) ||
+    ((instanceHovered || isGroupHover) && nodeHoverSt?.enabled && nodeHoverSt) ||
+    null;
+
+  const nodeStateTransitionCfg =
+    (instancePressed && nodePressedSt?.enabled && nodePressedSt?.transition) ||
+    (instanceHovered && nodeHoverSt?.enabled && nodeHoverSt?.transition) ||
+    nodeHoverSt?.transition ||
+    nodePressedSt?.transition ||
+    null;
+  const nodeTransitionCss = hasNodeStates && nodeStateTransitionCfg
+    ? `all ${Math.max(0, Number(nodeStateTransitionCfg.duration ?? 220))}ms ${nodeStateTransitionCfg.easing || "cubic-bezier(0.22, 1, 0.36, 1)"} ${Math.max(0, Number(nodeStateTransitionCfg.delay ?? 0))}ms`
+    : hasNodeStates
+      ? "all 220ms cubic-bezier(0.22, 1, 0.36, 1)"
+      : null;
+
+  const effectiveTransitionCss = nodeTransitionCss || instanceTransitionCss;
+
+  const nodeMouseHandlers =
+    hasNodeStates || hasInteractiveVariant
+      ? {
+          onMouseEnter: () => setInstanceHovered(true),
+          onMouseLeave: () => {
+            setInstanceHovered(false);
+            setInstancePressed(false);
+          },
+          onMouseDown: () => setInstancePressed(true),
+          onMouseUp: () => setInstancePressed(false),
+        }
+      : {};
+
+  const masterKey = rawNode?.masterNodeId || rawNode?.id;
+  const ovPatch = activeInstanceOverrides && masterKey ? activeInstanceOverrides[masterKey] : null;
+  const instOv = rawNode?.instanceOverrides;
+  const isAlternateCompState = Boolean(instanceHovered || instancePressed);
+  const baseWithOv = ovPatch
+    ? {
+        ...rawNode,
+        ...ovPatch,
+        ...(ovPatch.style ? { style: { ...(rawNode.style || {}), ...ovPatch.style } } : {}),
+        ...(ovPatch.text ? { text: { ...(rawNode.text || {}), ...ovPatch.text } } : {}),
+        ...(ovPatch.layout ? { layout: { ...(rawNode.layout || {}), ...ovPatch.layout } } : {}),
+        ...(ovPatch.size ? { size: { ...(rawNode.size || {}), ...ovPatch.size } } : {}),
+        ...(rawNode.link?.url ? { link: rawNode.link } : {}),
+        ...(!isAlternateCompState && instOv
+          ? {
+              ...(instOv.style ? { style: { ...(ovPatch.style || rawNode.style || {}), ...instOv.style } } : {}),
+              ...(instOv.text ? { text: { ...(ovPatch.text || rawNode.text || {}), ...instOv.text } } : {}),
+              ...(instOv.layout ? { layout: { ...(ovPatch.layout || rawNode.layout || {}), ...instOv.layout } } : {}),
+              ...(instOv.size ? { size: { ...(ovPatch.size || rawNode.size || {}), ...instOv.size } } : {}),
+              ...(instOv.rawStyle ? { rawStyle: { ...(ovPatch.rawStyle || {}), ...instOv.rawStyle } } : {}),
+              ...(instOv.input ? { input: { ...(ovPatch.input || rawNode.input || {}), ...instOv.input } } : {}),
+              ...(instOv.link !== undefined ? { link: instOv.link } : {}),
+              ...(instOv.rotation != null ? { rotation: instOv.rotation } : {}),
+              ...(instOv.clipContent != null ? { clipContent: instOv.clipContent } : {}),
+            }
+          : isAlternateCompState && instOv?.text?.content
+            ? {
+                text: {
+                  ...(ovPatch.text || rawNode.text || {}),
+                  content: instOv.text.content,
+                },
+              }
+            : {}),
+      }
+    : rawNode;
+  const node = activeNodeState
+    ? {
+        ...baseWithOv,
+        ...(activeNodeState.style
+          ? { style: { ...(baseWithOv.style || {}), ...activeNodeState.style } }
+          : {}),
+        ...(activeNodeState.text
+          ? { text: { ...(baseWithOv.text || {}), ...activeNodeState.text } }
+          : {}),
+        ...(activeNodeState.rawStyle !== undefined
+          ? { rawStyle: activeNodeState.rawStyle }
+          : {}),
+        ...(activeNodeState.rotation != null ? { rotation: activeNodeState.rotation } : {}),
+        ...(activeNodeState.clipContent != null
+          ? { clipContent: activeNodeState.clipContent }
+          : {}),
+      }
+    : baseWithOv;
+
+  if (!node || node.hidden || node.visible === false) return null;
 
   const isRootFrame = (node.type === "frame" || node.type === "rect") && (node.parentId === null || !node.parentId);
   const isFlex = node.layout?.mode === "flex";
@@ -1567,7 +1866,7 @@ export default function CanvasNode({
     Object.assign(box, flexCtx.style);
     if (isContainer && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto")) {
       if (hasFlowChildren) {
-        box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
+        box.width = isFlex ? (!node.parentId ? "max-content" : "fit-content") : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
         box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
@@ -1682,7 +1981,7 @@ export default function CanvasNode({
     }
     if (isContainer && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto")) {
       if (hasFlowChildren) {
-        box.width = isFlex ? "fit-content" : (freeformFitW ? `${freeformFitW}px` : "fit-content");
+        box.width = isFlex ? (!node.parentId ? "max-content" : "fit-content") : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
       } else {
         box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
@@ -1750,6 +2049,7 @@ export default function CanvasNode({
     ...styleProps(node, tokens, isPreviewMode),
     userSelect: isPreviewMode ? "text" : "none",
     boxSizing: "border-box",
+    ...(effectiveTransitionCss ? { transition: effectiveTransitionCss } : {}),
     ...(node.clipContent || node.style?.overflow === "hidden" ? { overflow: "hidden" } : {}),
     ...(isNodeHidden ? { display: "none" } : {}),
     ...(node.locked ? { pointerEvents: "none" } : {}),
@@ -1954,6 +2254,7 @@ export default function CanvasNode({
     body = (
       <div
         data-node-id={node.id}
+        {...nodeMouseHandlers}
         style={{
           ...common,
           border: "none",        // SVG nodes must never show CSS borders
@@ -2022,6 +2323,7 @@ export default function CanvasNode({
     body = (
       <div
         data-node-id={node.id}
+        {...nodeMouseHandlers}
         style={{
           ...common,
           overflow: "hidden",
@@ -2047,6 +2349,7 @@ export default function CanvasNode({
       body = (
         <div
           data-node-id={node.id}
+          {...nodeMouseHandlers}
           style={{
             ...common,
             overflow: "hidden",
@@ -2081,6 +2384,7 @@ export default function CanvasNode({
       body = (
         <div
           data-node-id={node.id}
+          {...nodeMouseHandlers}
           style={{
             ...common,
             ...(node.mediaLoading && !common.position ? { position: "relative" } : {}),
@@ -2107,14 +2411,369 @@ export default function CanvasNode({
         </div>
       );
     }
+  } else if (node.type === "input") {
+    const inp = node.input && typeof node.input === "object" ? node.input : {};
+    const kind = inp.kind || "text";
+    const fillCss = fillProps(node, tokens, assets);
+    const baseTextStyle = {
+      fontFamily: node.text?.fontFamily || "Inter, sans-serif",
+      fontSize: node.text?.fontSize || 14,
+      fontWeight: node.text?.fontWeight || 400,
+      color: node.text?.color || "#18181B",
+      ...(node.text?.lineHeight ? { lineHeight: node.text.lineHeight } : {}),
+      ...(node.text?.letterSpacing ? { letterSpacing: `${node.text.letterSpacing}px` } : {}),
+      ...(node.text?.align ? { textAlign: node.text.align } : {}),
+      ...(node.text?.italic ? { fontStyle: "italic" } : {}),
+      ...(inp.caretColor ? { caretColor: inp.caretColor } : {}),
+    };
+    const effectiveAccent = inp.accentColor || "#146EE6";
+    const inputScopedCss = [
+      inp.placeholderColor
+        ? `[data-node-id="${node.id}"] input::placeholder, [data-node-id="${node.id}"] textarea::placeholder { color: ${inp.placeholderColor} !important; opacity: 1; }`
+        : "",
+      inp.focusBorderColor || inp.focusRingColor
+        ? `[data-node-id="${node.id}"]:focus-within { ${inp.focusBorderColor ? `border-color: ${inp.focusBorderColor} !important;` : ""} ${inp.focusRingColor ? `box-shadow: 0 0 0 3px ${inp.focusRingColor} !important;` : ""} }`
+        : "",
+      kind === "switch" && inp.accentColor
+        ? `[data-node-id="${node.id}"] input:checked + span { background-color: ${inp.accentColor} !important; }`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const controlBoxStyle = {
+      ...common,
+      ...fillCss,
+      ...getRawStyleProps(node, isPreviewMode),
+      display: isNodeHidden ? "none" : "flex",
+      alignItems: kind === "textarea" ? "stretch" : "center",
+      cursor: isPreviewMode ? (kind === "submit" || kind === "checkbox" || kind === "switch" || kind === "radio" || kind === "file" ? "pointer" : "text") : common.cursor,
+    };
+
+    const innerInteraction = {
+      pointerEvents: isPreviewMode ? "auto" : "none",
+    };
+
+    let controlEl = null;
+    if (kind === "textarea") {
+      controlEl = (
+        <textarea
+          name={inp.name || undefined}
+          placeholder={inp.placeholder ?? "Write a message..."}
+          defaultValue={inp.value ?? ""}
+          rows={inp.rows || 4}
+          required={Boolean(inp.required)}
+          disabled={Boolean(inp.disabled)}
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            width: "100%",
+            height: "100%",
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            resize: "none",
+            padding: "10px 12px",
+          }}
+        />
+      );
+    } else if (kind === "select") {
+      const opts = Array.isArray(inp.options) && inp.options.length > 0
+        ? inp.options
+        : ["Option 1", "Option 2", "Option 3"];
+      controlEl = (
+        <select
+          name={inp.name || undefined}
+          defaultValue={inp.value || ""}
+          required={Boolean(inp.required)}
+          disabled={Boolean(inp.disabled)}
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            width: "100%",
+            height: "100%",
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            padding: "0 12px",
+          }}
+        >
+          {inp.placeholder ? (
+            <option value="" disabled>
+              {inp.placeholder}
+            </option>
+          ) : null}
+          {opts.map((opt, idx) => (
+            <option key={`${opt}-${idx}`} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      );
+    } else if (kind === "checkbox") {
+      controlEl = (
+        <label
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            width: "100%",
+            height: "100%",
+            padding: "0 6px",
+            cursor: isPreviewMode ? "pointer" : "default",
+            userSelect: "none",
+          }}
+        >
+          <input
+            type="checkbox"
+            name={inp.name || undefined}
+            defaultChecked={Boolean(inp.checked)}
+            required={Boolean(inp.required)}
+            disabled={Boolean(inp.disabled)}
+            style={{ width: 16, height: 16, accentColor: effectiveAccent, margin: 0 }}
+          />
+          <span className="truncate">{inp.label || inp.placeholder || "Accept terms"}</span>
+        </label>
+      );
+    } else if (kind === "radio") {
+      const opts = Array.isArray(inp.options) && inp.options.length > 0
+        ? inp.options
+        : ["Choice A", "Choice B"];
+      controlEl = (
+        <div
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 6,
+            width: "100%",
+            height: "100%",
+            padding: "6px 8px",
+          }}
+        >
+          {opts.map((opt, idx) => (
+            <label
+              key={`${opt}-${idx}`}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                cursor: isPreviewMode ? "pointer" : "default",
+              }}
+            >
+              <input
+                type="radio"
+                name={inp.name || node.id}
+                value={opt}
+                defaultChecked={inp.value ? inp.value === opt : idx === 0}
+                disabled={Boolean(inp.disabled)}
+                style={{ width: 15, height: 15, accentColor: effectiveAccent, margin: 0 }}
+              />
+              <span className="truncate">{opt}</span>
+            </label>
+          ))}
+        </div>
+      );
+    } else if (kind === "switch") {
+      controlEl = (
+        <label
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            width: "100%",
+            height: "100%",
+            padding: "0 8px",
+            cursor: isPreviewMode ? "pointer" : "default",
+            userSelect: "none",
+          }}
+        >
+          {inp.label ? <span className="truncate">{inp.label}</span> : null}
+          <input
+            type="checkbox"
+            role="switch"
+            defaultChecked={Boolean(inp.checked)}
+            disabled={Boolean(inp.disabled)}
+            className="peer sr-only"
+          />
+          <span className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full bg-zinc-300 dark:bg-zinc-700 transition-colors peer-checked:bg-[#146EE6] after:content-[''] after:absolute after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-5" />
+        </label>
+      );
+    } else if (kind === "range") {
+      controlEl = (
+        <div
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            width: "100%",
+            height: "100%",
+            padding: "0 10px",
+          }}
+        >
+          <input
+            type="range"
+            name={inp.name || undefined}
+            min={inp.min ?? 0}
+            max={inp.max ?? 100}
+            step={inp.step ?? 1}
+            defaultValue={inp.value ?? 50}
+            disabled={Boolean(inp.disabled)}
+            style={{ width: "100%", accentColor: effectiveAccent, margin: 0 }}
+          />
+        </div>
+      );
+    } else if (kind === "color") {
+      controlEl = (
+        <label
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            width: "100%",
+            height: "100%",
+            padding: "0 10px",
+            cursor: isPreviewMode ? "pointer" : "default",
+          }}
+        >
+          <input
+            type="color"
+            name={inp.name || undefined}
+            defaultValue={typeof inp.value === "string" && inp.value.startsWith("#") ? inp.value : "#146EE6"}
+            disabled={Boolean(inp.disabled)}
+            style={{ width: 28, height: 28, border: "none", background: "transparent", padding: 0 }}
+          />
+          <span className="truncate text-xs opacity-75">
+            {inp.label || (typeof inp.value === "string" && inp.value) || "#146EE6"}
+          </span>
+        </label>
+      );
+    } else if (kind === "file") {
+      controlEl = (
+        <label
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            width: "100%",
+            height: "100%",
+            padding: "0 12px",
+            cursor: isPreviewMode ? "pointer" : "default",
+          }}
+        >
+          <input
+            type="file"
+            name={inp.name || undefined}
+            accept={inp.accept || undefined}
+            disabled={Boolean(inp.disabled)}
+            className="sr-only"
+          />
+          <span className="truncate text-xs font-medium">
+            {inp.placeholder || inp.label || "Choose file..."}
+          </span>
+        </label>
+      );
+    } else if (kind === "submit") {
+      controlEl = (
+        <button
+          type="button"
+          disabled={Boolean(inp.disabled)}
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            width: "100%",
+            height: "100%",
+            background: "transparent",
+            border: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontWeight: node.text?.fontWeight || 600,
+            cursor: isPreviewMode ? "pointer" : "default",
+          }}
+        >
+          {inp.label || inp.placeholder || "Submit"}
+        </button>
+      );
+    } else {
+      controlEl = (
+        <input
+          type={kind}
+          name={inp.name || undefined}
+          placeholder={inp.placeholder ?? "Enter value..."}
+          defaultValue={inp.value ?? ""}
+          min={kind === "number" ? inp.min : undefined}
+          max={kind === "number" ? inp.max : undefined}
+          step={kind === "number" ? inp.step : undefined}
+          required={Boolean(inp.required)}
+          disabled={Boolean(inp.disabled)}
+          style={{
+            ...baseTextStyle,
+            ...innerInteraction,
+            width: "100%",
+            height: "100%",
+            background: "transparent",
+            border: "none",
+            outline: "none",
+            padding: "0 12px",
+          }}
+        />
+      );
+    }
+
+    const inputInteractiveHandlers =
+      hasNodeStates || hasInteractiveVariant
+        ? {
+            onMouseEnter: () => setInstanceHovered(true),
+            onMouseLeave: () => {
+              setInstanceHovered(false);
+              setInstancePressed(false);
+            },
+            onMouseDown: () => setInstancePressed(true),
+            onMouseUp: () => setInstancePressed(false),
+          }
+        : {};
+
+    body = (
+      <div data-node-id={node.id} {...inputInteractiveHandlers} style={controlBoxStyle}>
+        {inputScopedCss ? <style>{inputScopedCss}</style> : null}
+        {controlEl}
+      </div>
+    );
   } else if (node.type === "text") {
-    body = <TextNodeContent node={node} tokens={tokens} common={common} />;
+    body = <TextNodeContent node={node} tokens={tokens} common={common} interactiveHandlers={nodeMouseHandlers} />;
   } else if (node.type === "ellipse") {
+    const ellipseInteractiveHandlers =
+      hasNodeStates || hasInteractiveVariant
+        ? {
+            onMouseEnter: () => setInstanceHovered(true),
+            onMouseLeave: () => {
+              setInstanceHovered(false);
+              setInstancePressed(false);
+            },
+            onMouseDown: () => setInstancePressed(true),
+            onMouseUp: () => setInstancePressed(false),
+          }
+        : {};
     // Ellipse: a box with 50% border-radius so it renders as a true
     // oval/circle regardless of aspect ratio.
     body = (
       <div
         data-node-id={node.id}
+        {...ellipseInteractiveHandlers}
         style={{
           ...common,
           ...fillProps(node, tokens, assets),
@@ -2126,7 +2785,7 @@ export default function CanvasNode({
     );
   } else {
     const children = node.childIds
-      .map((id) => nodes[id])
+      .map((id) => nodes[id] || docAllNodes?.[id])
       .filter(Boolean);
 
     let containerProps = {};
@@ -2187,15 +2846,68 @@ export default function CanvasNode({
       if (frameRawProps[bgKey] !== undefined) frameBgOverrides[bgKey] = frameRawProps[bgKey];
     }
 
-    body = (
+    const linkUrl = isPreviewMode ? resolveSafeLinkUrl(node.link?.url) : null;
+    const handleFrameLinkClick = linkUrl
+      ? (e) => {
+          e.stopPropagation();
+          if (linkUrl.startsWith("#page:")) {
+            const targetPageId = linkUrl.slice(6).trim();
+            if (targetPageId) {
+              try {
+                useEditorStore.getState().setActivePage(targetPageId);
+              } catch {}
+            }
+            return;
+          }
+          if (node.link?.target === "_self") {
+            window.location.assign(linkUrl);
+          } else {
+            window.open(linkUrl, "_blank", "noopener,noreferrer");
+          }
+        }
+      : undefined;
+
+    const hasGroupHoverChildren =
+      (isPreviewMode || !activeComponentId) &&
+      subtreeIds(nodes, rawNode.id).some((sid) => {
+        if (sid === rawNode.id) return false;
+        const sn = nodes[sid];
+        return (
+          (sn?.states?.hover?.enabled && sn.states.hover.trigger === "parent") ||
+          (sn?.states?.pressed?.enabled && sn.states.pressed.trigger === "parent")
+        );
+      });
+    const hasInteractiveState = hasInteractiveVariant || hasNodeStates || hasGroupHoverChildren;
+
+    const innerFrameBody = (
       <div
         data-node-id={node.id}
+        onClick={handleFrameLinkClick}
+        onMouseEnter={hasInteractiveState ? () => setInstanceHovered(true) : undefined}
+        onMouseLeave={
+          hasInteractiveState
+            ? () => {
+                setInstanceHovered(false);
+                setInstancePressed(false);
+              }
+            : undefined
+        }
+        onMouseDown={hasInteractiveState ? () => setInstancePressed(true) : undefined}
+        onMouseUp={hasInteractiveState ? () => setInstancePressed(false) : undefined}
         style={{
           ...common,
           ...frameRawProps,
           ...fillProps(node, tokens, assets),
           ...frameBgOverrides,
           ...containerProps,
+          ...(effectiveTransitionCss
+            ? { transition: effectiveTransitionCss }
+            : hasInteractiveState || activeInstanceOverrides
+              ? { transition: "all 220ms cubic-bezier(0.22, 1, 0.36, 1)" }
+              : {}),
+          ...(linkUrl || (isPreviewMode && isInsideLink)
+            ? { cursor: "pointer" }
+            : {}),
           ...(isNodeHidden ? { display: "none" } : {}),
         }}
       >
@@ -2211,19 +2923,52 @@ export default function CanvasNode({
             }}
           />
         )}
-        {children.map((child, idx) => (
-          <CanvasNode
-            key={child.id}
-            node={child}
-            nodes={nodes}
-            tokens={tokens}
-            assets={assets}
-            flexCtx={childCtx.get(child.id) ?? null}
-            zIndexOverride={idx + 1}
-          />
-        ))}
+        {(() => {
+          const seenKeys = new Map();
+          return children.map((child, idx) => {
+            const baseKey = child.masterNodeId || child.id;
+            const occ = seenKeys.get(baseKey) || 0;
+            seenKeys.set(baseKey, occ + 1);
+            const stableKey = occ === 0 ? baseKey : `${baseKey}__${occ}`;
+            return (
+              <CanvasNode
+                key={stableKey}
+                node={child}
+                nodes={nodes}
+                tokens={tokens}
+                assets={assets}
+                flexCtx={childCtx.get(child.id) ?? null}
+                zIndexOverride={idx + 1}
+              />
+            );
+          });
+        })()}
         {!isPreviewMode && node.type === "frame" && <GuideOverlays node={node} />}
       </div>
+    );
+
+    const wrappedWithGroup = hasGroupHoverChildren ? (
+      <GroupHoverContext.Provider value={{ hovered: instanceHovered, pressed: instancePressed }}>
+        {innerFrameBody}
+      </GroupHoverContext.Provider>
+    ) : (
+      innerFrameBody
+    );
+
+    const wrappedWithVariant = compDef ? (
+      <VariantOverrideContext.Provider value={activeInstanceOverrides}>
+        {wrappedWithGroup}
+      </VariantOverrideContext.Provider>
+    ) : (
+      wrappedWithGroup
+    );
+
+    body = linkUrl ? (
+      <InheritedLinkContext.Provider value={true}>
+        {wrappedWithVariant}
+      </InheritedLinkContext.Provider>
+    ) : (
+      wrappedWithVariant
     );
   }
 

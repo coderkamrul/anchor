@@ -38,8 +38,11 @@ import CanvasNode from "./CanvasNode";
 import {
   NUDGE_LARGE,
   NUDGE_SMALL,
+  applyVariationStateOverrides,
   createNode,
+  getComponentVariations,
   nextNodeId,
+  resolveNodeWithInspectorState,
   useEditorStore,
 } from "@/lib/store";
 import * as G from "@/lib/geometry";
@@ -53,6 +56,7 @@ import { nodeToReact, nodeToCss, nodeToTailwind } from "@/lib/codegen";
 import { ContextMenu } from "./ContextMenu";
 import { parseSvgToNodes } from "@/lib/svg";
 import { parseHtmlToCanvasNodes } from "@/lib/htmlToCanvasNodes";
+import { buildShowcasePayload } from "@/lib/persistence";
 import { convertSnapshotToCanvasNodes, normalizeLineHeight, looksLikeHtml } from "@/lib/snapshot-import";
 import { toPng } from "html-to-image";
 
@@ -285,6 +289,12 @@ export default function Viewport() {
   const doc = useEditorStore((s) => s.doc);
   const tokens = doc.tokens ?? [];
   const activePageId = useEditorStore((s) => s.activePageId);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const activeVariationId = useEditorStore((s) => s.activeVariationId);
+  const activeStateKey = useEditorStore((s) => s.activeStateKey);
+  const [editingVarId, setEditingVarId] = useState(null);
+  const [editingVarName, setEditingVarName] = useState("");
+  const [editingCompName, setEditingCompName] = useState(false);
   const selection = useEditorStore((s) => s.selection);
   const viewport = useEditorStore((s) => s.viewport);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -1470,6 +1480,26 @@ export default function Viewport() {
   const renderDoc = previewVersion ? previewVersion.snapshot : doc;
   const page =
     renderDoc.pages.find((p) => p.id === activePageId) ?? renderDoc.pages[0];
+  const activeComponent = activeComponentId
+    ? (renderDoc.components || []).find((c) => c.id === activeComponentId) || null
+    : null;
+  const activeVariations = activeComponent ? getComponentVariations(activeComponent) : [];
+  const currentVarId = activeVariationId || activeVariations[0]?.id || "v1";
+  const currentStateKey = activeStateKey || "initial";
+  const canvasRootIds = useMemo(() => {
+    if (!activeComponent) return page.rootNodeIds;
+    const ids = [];
+    for (const vr of activeVariations) {
+      for (const sKey of ["initial", "hover", "pressed"]) {
+        const rid = vr.states?.[sKey]?.rootNodeId;
+        if (rid && (sKey === "initial" || vr.states?.[sKey]?.enabled)) {
+          ids.push(rid);
+        }
+      }
+    }
+    return ids.length ? ids : (activeComponent.rootNodeId ? [activeComponent.rootNodeId] : []);
+  }, [activeComponent, activeVariations, page.rootNodeIds]);
+  const effectiveRenderNodes = renderDoc.nodes;
   const store = useEditorStore;
 
   // -- container plumbing ----------------------------------------------------
@@ -1736,6 +1766,25 @@ export default function Viewport() {
     }
 
     const targetPos = { x: dropCanvasPos.x, y: dropCanvasPos.y, isCursor: true };
+
+    // 0. Check for component drag-and-drop from the Left Sidebar Components list
+    const droppedCompId = e.dataTransfer?.getData("application/x-anchor-component");
+    if (droppedCompId) {
+      st.instantiateComponent(droppedCompId, {
+        x: dropCanvasPos.x,
+        y: dropCanvasPos.y,
+      });
+      return;
+    }
+
+    const droppedInputKind = e.dataTransfer?.getData("application/x-anchor-input");
+    if (droppedInputKind) {
+      st.insertInputNode(droppedInputKind, {
+        x: dropCanvasPos.x,
+        y: dropCanvasPos.y,
+      });
+      return;
+    }
 
     // 1. Check for files (dragged from OS explorer, desktop, or other windows)
     const files = Array.from(e.dataTransfer?.files ?? []);
@@ -2036,19 +2085,31 @@ export default function Viewport() {
     const map = {};
     el.querySelectorAll("[data-node-id]").forEach((nodeEl) => {
       const r = nodeEl.getBoundingClientRect();
-      const unrotatedW = nodeEl.offsetWidth || (r.width / vp.zoom);
-      const unrotatedH = nodeEl.offsetHeight || (r.height / vp.zoom);
-      const centerCanvasX = (r.left + r.width / 2 - crect.left - vp.x) / vp.zoom;
-      const centerCanvasY = (r.top + r.height / 2 - crect.top - vp.y) / vp.zoom;
-      map[nodeEl.dataset.nodeId] = {
-        x: centerCanvasX - unrotatedW / 2,
-        y: centerCanvasY - unrotatedH / 2,
-        w: unrotatedW,
-        h: unrotatedH,
-      };
+      const nid = nodeEl.dataset.nodeId;
+      const rot = nodeCanvasRotation(renderDoc.nodes, nid);
+      const hasRotateOrSkew = /rotate\(|skew/i.test(nodeEl.style.transform || "");
+      if (!rot && !hasRotateOrSkew) {
+        map[nid] = {
+          x: (r.left - crect.left - vp.x) / vp.zoom,
+          y: (r.top - crect.top - vp.y) / vp.zoom,
+          w: r.width / vp.zoom,
+          h: r.height / vp.zoom,
+        };
+      } else {
+        const unrotatedW = nodeEl.offsetWidth || (r.width / vp.zoom);
+        const unrotatedH = nodeEl.offsetHeight || (r.height / vp.zoom);
+        const centerCanvasX = (r.left + r.width / 2 - crect.left - vp.x) / vp.zoom;
+        const centerCanvasY = (r.top + r.height / 2 - crect.top - vp.y) / vp.zoom;
+        map[nid] = {
+          x: centerCanvasX - unrotatedW / 2,
+          y: centerCanvasY - unrotatedH / 2,
+          w: unrotatedW,
+          h: unrotatedH,
+        };
+      }
     });
     setMeasured(map);
-  }, [renderDoc, viewport, activePageId, store]);
+  }, [renderDoc, viewport, activePageId, activeComponentId, activeVariationId, activeStateKey, store]);
 
   /** Best-known canvas rect for a node: measured DOM rect, else geometry. */
   const rectOf = (nodes, id) => measured[id] ?? G.absoluteRect(nodes, id);
@@ -2090,7 +2151,8 @@ export default function Viewport() {
         if (node.childIds?.length) walk(node.childIds, depth + 1);
       }
     };
-    walk(pg.rootNodeIds, 0);
+    const walkIds = activeComponentId ? canvasRootIds : pg.rootNodeIds;
+    walk(walkIds, 0);
     return best ? best.id : null;
   };
 
@@ -3455,7 +3517,7 @@ export default function Viewport() {
                   ...(isAbs ? { absolute: true } : {}),
                 };
             reparents.push({ id, newParentId: targetFrameId, newPosition: newPos, nRect });
-          } else {
+          } else if (!st.activeComponentId) {
             reparents.push({
               id,
               newParentId: null,
@@ -3638,7 +3700,7 @@ export default function Viewport() {
                 y: Math.round(ghostRect.y - tfRect.y),
               };
           st.reparentNodeTransient(session.id, targetFrameId, newPos, null, ghostRect);
-        } else if (!targetFrameId && session.isOutsideParent) {
+        } else if (!targetFrameId && session.isOutsideParent && !st.activeComponentId) {
           // Released on empty canvas
           st.commitSnapshot(session.historySnapshot);
           st.reparentNodeTransient(session.id, null, {
@@ -3669,7 +3731,7 @@ export default function Viewport() {
       if (!dragged) {
         st.setSelection([]);
       } else {
-        const hits = page.rootNodeIds.filter(
+        const hits = canvasRootIds.filter(
           (id) =>
             Boolean(st.doc.nodes[id]) &&
             !G.isNodeHidden(st.doc.nodes, id) &&
@@ -4707,18 +4769,357 @@ export default function Viewport() {
           transformOrigin: "0 0",
         }}
       >
-        {page.rootNodeIds
-          .filter((id) => Boolean(renderDoc.nodes[id]))
-          .map((id, idx, arr) => (
-            <CanvasNode
-              key={id}
-              node={renderDoc.nodes[id]}
-              nodes={renderDoc.nodes}
-              tokens={tokens}
-              assets={renderDoc.assets ?? {}}
-              zIndexOverride={arr.length - idx + 1}
-            />
-          ))}
+        {activeComponent && activeComponent.rootNodeId && effectiveRenderNodes[activeComponent.rootNodeId] ? (
+          (() => {
+            const rootNode = renderDoc.nodes[activeComponent.rootNodeId];
+            const rootBox = G.absoluteRect(renderDoc.nodes, activeComponent.rootNodeId);
+            const cellW = Math.max(120, Math.round(rootBox?.w || rootNode?.size?.w?.px || 320));
+            const cellH = Math.max(48, Math.round(rootBox?.h || rootNode?.size?.h?.px || 64));
+            const COL_GAP = 80;
+            const ROW_GAP = 48;
+            const STATE_ROWS = [
+              { key: "initial", label: "Initial" },
+              { key: "hover", label: "Hover" },
+              { key: "pressed", label: "Pressed" },
+            ];
+
+            return (
+              <>
+                {/* Inline Back to Page + Component Title */}
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  style={{
+                    position: "absolute",
+                    left: -124,
+                    top: -96,
+                    width: "max-content",
+                    whiteSpace: "nowrap",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                  className="select-none"
+                >
+                  <button
+                    type="button"
+                    onClick={() => useEditorStore.getState().exitComponentCanvas()}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-white/95 dark:bg-[#18181B]/95 px-3 py-1.5 text-[12px] font-medium text-[#18181B] dark:text-zinc-100 shadow-sm hover:bg-[#F4F4F5] dark:hover:bg-[#27272A] transition-colors cursor-pointer"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M19 12H5" />
+                      <path d="M12 19l-7-7 7-7" />
+                    </svg>
+                    <span>Back to page</span>
+                  </button>
+                  {editingCompName ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      defaultValue={activeComponent.name}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onBlur={(e) => {
+                        const next = e.currentTarget.value.trim();
+                        if (next) useEditorStore.getState().renameComponent(activeComponent.id, next);
+                        setEditingCompName(false);
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Escape") setEditingCompName(false);
+                      }}
+                      className="h-7 w-40 rounded-lg border border-[#7C3AED] bg-white dark:bg-[#18181B] px-2.5 text-[12px] font-semibold text-[#18181B] dark:text-white outline-none"
+                    />
+                  ) : (
+                    <span
+                      onDoubleClick={() => setEditingCompName(true)}
+                      title="Double-click to rename component"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#7C3AED]/20 bg-[#7C3AED]/8 px-2.5 py-1.5 text-[12px] font-semibold text-[#6D28D9] dark:text-[#C4B5FD] cursor-text"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 2L2 12l10 10 10-10L12 2z" />
+                      </svg>
+                      <span>{activeComponent.name}</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* Clickable Left Row Labels (Initial / Hover / Pressed) */}
+                {STATE_ROWS.map((row, rowIdx) => (
+                  <div
+                    key={row.key}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    style={{
+                      position: "absolute",
+                      left: -124,
+                      top: rowIdx * (cellH + ROW_GAP),
+                      width: 100,
+                      height: cellH,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "flex-start",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curVr =
+                          activeVariations.find((v) => v.id === currentVarId) ||
+                          activeVariations[0];
+                        const isRowEnabled =
+                          row.key === "initial" ||
+                          Boolean(curVr?.states?.[row.key]?.enabled);
+                        if (isRowEnabled) {
+                          useEditorStore
+                            .getState()
+                            .selectVariationState(curVr?.id || currentVarId, row.key);
+                        } else {
+                          useEditorStore
+                            .getState()
+                            .activateVariationState(
+                              activeComponent.id,
+                              curVr?.id || currentVarId,
+                              row.key,
+                            );
+                        }
+                      }}
+                      className={`w-[84px] h-7 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer flex items-center justify-center ${
+                        currentStateKey === row.key
+                          ? "bg-[#7C3AED] text-white border-[#7C3AED] shadow-xs"
+                          : "bg-white/95 dark:bg-[#18181B]/95 text-[#52525B] dark:text-zinc-300 border-[#E4E4E7] dark:border-[#27272A] hover:border-[#7C3AED]/60 hover:text-[#18181B] dark:hover:text-white"
+                      }`}
+                    >
+                      {row.label}
+                    </button>
+                  </div>
+                ))}
+
+                {/* Variation Columns (V1, V2, ...) */}
+                {activeVariations.map((variation, colIdx) => {
+                  const colX = colIdx * (cellW + COL_GAP);
+                  const isCurrentCol = currentVarId === variation.id;
+
+                  return (
+                    <Fragment key={variation.id}>
+                      {/* Editable Variation Header */}
+                      <div
+                        onPointerDown={(e) => e.stopPropagation()}
+                        style={{
+                          position: "absolute",
+                          left: colX,
+                          top: -40,
+                          width: cellW,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        {editingVarId === variation.id ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingVarName}
+                            onChange={(e) => setEditingVarName(e.target.value)}
+                            onBlur={() => {
+                              useEditorStore
+                                .getState()
+                                .renameVariation(activeComponent.id, variation.id, editingVarName);
+                              setEditingVarId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") e.currentTarget.blur();
+                              if (e.key === "Escape") setEditingVarId(null);
+                            }}
+                            className="h-6 w-32 rounded border border-[#7C3AED] bg-white dark:bg-[#18181B] px-2 text-[11px] font-semibold text-[#18181B] dark:text-white outline-none"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingVarId(variation.id);
+                              setEditingVarName(variation.name);
+                            }}
+                            title="Click to rename variation"
+                            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-text ${
+                              isCurrentCol
+                                ? "bg-[#7C3AED]/15 text-[#6D28D9] dark:text-[#C4B5FD]"
+                                : "text-[#52525B] dark:text-zinc-400 hover:bg-black/5 dark:hover:bg-white/10"
+                            }`}
+                          >
+                            <span>{variation.name}</span>
+                          </button>
+                        )}
+                        {colIdx > 0 && (
+                          <button
+                            type="button"
+                            title={`Delete ${variation.name}`}
+                            onClick={() =>
+                              useEditorStore
+                                .getState()
+                                .deleteVariation(activeComponent.id, variation.id)
+                            }
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[#71717A] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M3 6h18" />
+                              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 3 State Rows: Initial, Hover, Pressed */}
+                      {STATE_ROWS.map((row, rowIdx) => {
+                        const rowY = rowIdx * (cellH + ROW_GAP);
+                        const stateCfg = variation.states?.[row.key] || {
+                          enabled: row.key === "initial",
+                          rootNodeId: null,
+                          overrides: {},
+                        };
+                        const isEnabled = row.key === "initial" || Boolean(stateCfg.enabled);
+                        const stateRootId =
+                          stateCfg.rootNodeId ||
+                          (row.key === "initial" && colIdx === 0 ? activeComponent.rootNodeId : null);
+                        const stateRootNode = stateRootId ? renderDoc.nodes[stateRootId] : null;
+                        const baseRootNode =
+                          renderDoc.nodes[
+                            variation.states?.initial?.rootNodeId || activeComponent.rootNodeId
+                          ];
+
+                        if (isEnabled && stateRootNode) {
+                          return (
+                            <Fragment key={`${variation.id}-${row.key}`}>
+                              <div
+                                onPointerDown={() => {
+                                  useEditorStore
+                                    .getState()
+                                    .selectVariationState(variation.id, row.key, true);
+                                }}
+                              >
+                                <CanvasNode
+                                  node={stateRootNode}
+                                  nodes={renderDoc.nodes}
+                                  tokens={tokens}
+                                  assets={renderDoc.assets ?? {}}
+                                  zIndexOverride={2}
+                                />
+                              </div>
+                              {row.key !== "initial" && (
+                                <button
+                                  type="button"
+                                  title={`Remove ${row.label} effect`}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    useEditorStore
+                                      .getState()
+                                      .disableVariationState(
+                                        activeComponent.id,
+                                        variation.id,
+                                        row.key,
+                                      );
+                                  }}
+                                  style={{
+                                    position: "absolute",
+                                    left: colX + cellW - 22,
+                                    top: rowY - 11,
+                                    zIndex: 20,
+                                  }}
+                                  className="h-6 w-6 rounded-full bg-[#18181B]/90 text-white flex items-center justify-center hover:bg-rose-600 shadow-md transition-colors cursor-pointer"
+                                >
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M3 6h18" />
+                                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                                  </svg>
+                                </button>
+                              )}
+                            </Fragment>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={`${variation.id}-${row.key}`}
+                            type="button"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              useEditorStore
+                                .getState()
+                                .activateVariationState(
+                                  activeComponent.id,
+                                  variation.id,
+                                  row.key,
+                                );
+                            }}
+                            style={{
+                              position: "absolute",
+                              left: colX,
+                              top: rowY,
+                              width: cellW,
+                              height: cellH,
+                            }}
+                            className="select-none rounded-xl border-2 border-dashed border-[#7C3AED]/30 bg-[#7C3AED]/[0.04] opacity-60 hover:opacity-100 hover:border-[#7C3AED]/70 hover:bg-[#7C3AED]/[0.09] transition-all flex items-center justify-center gap-2 text-[#6D28D9] dark:text-[#C4B5FD] cursor-pointer"
+                          >
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#7C3AED]/15">
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                                <path d="M12 5v14M5 12h14" />
+                              </svg>
+                            </span>
+                            <span className="text-[11px] font-medium whitespace-nowrap">
+                              {row.label} effect
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
+
+                {/* Low-opacity + Create Variation Card Column */}
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() =>
+                    useEditorStore.getState().createVariation(activeComponent.id)
+                  }
+                  style={{
+                    position: "absolute",
+                    left: activeVariations.length * (cellW + COL_GAP),
+                    top: 0,
+                    width: Math.max(180, Math.min(cellW, 260)),
+                    height: STATE_ROWS.length * cellH + (STATE_ROWS.length - 1) * ROW_GAP,
+                  }}
+                  className="select-none rounded-xl border-2 border-dashed border-[#7C3AED]/30 bg-[#7C3AED]/[0.04] opacity-60 hover:opacity-100 hover:border-[#7C3AED]/70 hover:bg-[#7C3AED]/[0.09] transition-all flex flex-col items-center justify-center gap-2 text-[#6D28D9] dark:text-[#C4B5FD] cursor-pointer"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#7C3AED]/15">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </span>
+                  <span className="text-[12px] font-medium whitespace-nowrap">Create variation</span>
+                </button>
+              </>
+            );
+          })()
+        ) : (
+          canvasRootIds
+            .filter((id) => Boolean(effectiveRenderNodes[id]))
+            .map((id, idx, arr) => (
+              <CanvasNode
+                key={id}
+                node={effectiveRenderNodes[id]}
+                nodes={effectiveRenderNodes}
+                tokens={tokens}
+                assets={renderDoc.assets ?? {}}
+                zIndexOverride={arr.length - idx + 1}
+              />
+            ))
+        )}
         {/* M4: pen preview — the in-progress path + rubber segment to the
             cursor, drawn in the world (canvas coords) so it scales. */}
         {pen && (
@@ -4829,6 +5230,12 @@ export default function Viewport() {
         if (id === editingTextId || id === editingPathId) return null;
         const node = doc.nodes[id];
         const rot = nodeCanvasRotation(doc.nodes, id);
+        const effNode =
+          !activeComponentId && selRects.length === 1
+            ? resolveNodeWithInspectorState(node, useEditorStore.getState().inspectorStateKey)
+            : node;
+        const rawEffTransform = effNode?.rawStyle?.transform || "";
+        const hasExtraRotOrSkew = /rotate\(|skew/i.test(rawEffTransform);
         const scr = G.canvasRectToScreen(viewport, rect);
         return (
           <div
@@ -4840,12 +5247,17 @@ export default function Viewport() {
               width: scr.w,
               height: scr.h,
               pointerEvents: "none",
-              ...(rot && selRects.length === 1
+              ...(hasExtraRotOrSkew && selRects.length === 1
                 ? {
-                    transform: `rotate(${rot}deg)`,
+                    transform: rawEffTransform,
                     transformOrigin: "center center",
                   }
-                : {}),
+                : rot && selRects.length === 1
+                  ? {
+                      transform: `rotate(${rot}deg)`,
+                      transformOrigin: "center center",
+                    }
+                  : {}),
             }}
           />
         );
@@ -7313,6 +7725,22 @@ export default function Viewport() {
           const n = st.doc.nodes[id];
           if (n) st.patchNode(id, { locked: !n.locked });
         }}
+        onCreateComponent={(id) => {
+          useEditorStore.getState().createComponentFromNode(id);
+        }}
+        onCreateVariation={(id) => {
+          const st = useEditorStore.getState();
+          if (st.activeComponentId) {
+            st.createVariation(st.activeComponentId);
+          } else {
+            const node = st.doc.nodes[id];
+            const compId = node?.componentRef?.componentId;
+            if (compId) {
+              st.openComponentCanvas(compId);
+              st.createVariation(compId);
+            }
+          }
+        }}
         onToggleShowcase={async (id) => {
           const st = useEditorStore.getState();
           const node = st.doc.nodes[id];
@@ -7363,31 +7791,7 @@ export default function Viewport() {
             );
 
             const thumbnailUrl = null;
-
-            const subtreeIds = G.subtreeIds(st.doc.nodes, id);
-            const nodesMap = {};
-            const assetsMap = {};
-            const docAssets = st.doc.assets || {};
-            for (const sid of subtreeIds) {
-              const sn = st.doc.nodes[sid];
-              if (!sn) continue;
-              const cloned = JSON.parse(JSON.stringify(sn));
-              if (sid === id) {
-                cloned.parentId = null;
-                cloned.x = 0;
-                cloned.y = 0;
-                cloned.position = { x: 0, y: 0 };
-              }
-              nodesMap[sid] = cloned;
-              const imgAssetId = sn.image?.assetId;
-              const fillAssetId = sn.style?.fill?.assetId;
-              if (imgAssetId && docAssets[imgAssetId]) {
-                assetsMap[imgAssetId] = docAssets[imgAssetId];
-              }
-              if (fillAssetId && docAssets[fillAssetId]) {
-                assetsMap[fillAssetId] = docAssets[fillAssetId];
-              }
-            }
+            const payload = buildShowcasePayload(st.doc, id);
 
             const res = await fetch("/api/showcase", {
               method: "POST",
@@ -7397,12 +7801,7 @@ export default function Viewport() {
                 nodeId: id,
                 name: node.name || "Untitled Frame",
                 thumbnailUrl,
-                payload: {
-                  rootIds: [id],
-                  nodes: nodesMap,
-                  assets: assetsMap,
-                  tokens: st.doc.tokens || {},
-                },
+                payload,
                 width,
                 height,
               }),

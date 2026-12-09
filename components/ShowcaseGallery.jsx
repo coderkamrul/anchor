@@ -16,7 +16,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import CanvasNode, { PreviewModeProvider } from "./CanvasNode";
+import CanvasNode, { ExternalDocProvider, PreviewModeProvider } from "./CanvasNode";
 
 const COVER_TEMPLATES = [
   {
@@ -348,15 +348,22 @@ function LiveCardThumbnail({ item }) {
               position: "relative",
             }}
           >
-            <PreviewModeProvider value={true}>
-              <CanvasNode
-                node={previewRoot}
-                nodes={previewNodes}
-                tokens={payload?.tokens ?? []}
-                assets={payload?.assets ?? {}}
-                zIndexOverride={1}
-              />
-            </PreviewModeProvider>
+            <ExternalDocProvider
+              value={{
+                components: payload?.components ?? [],
+                nodes: payload?.nodes ?? {},
+              }}
+            >
+              <PreviewModeProvider value={true}>
+                <CanvasNode
+                  node={previewRoot}
+                  nodes={previewNodes}
+                  tokens={payload?.tokens ?? []}
+                  assets={payload?.assets ?? {}}
+                  zIndexOverride={1}
+                />
+              </PreviewModeProvider>
+            </ExternalDocProvider>
           </div>
         </div>
       ) : item?.thumbnailUrl ? (
@@ -623,7 +630,7 @@ function ShowcasePreviewModal({ item, onClose }) {
             </div>
           ) : hasLive ? (
             <div
-              className="relative shadow-[0_24px_60px_rgba(0,0,0,0.22)] rounded-md overflow-hidden"
+              className="relative shadow-[0_24px_60px_rgba(0,0,0,0.22)] rounded-md overflow-visible"
               style={{ width: scaledW, height: scaledH }}
             >
               <div
@@ -637,15 +644,22 @@ function ShowcasePreviewModal({ item, onClose }) {
                   userSelect: "text",
                 }}
               >
-                <PreviewModeProvider value={true}>
-                  <CanvasNode
-                    node={previewRoot}
-                    nodes={previewNodes}
-                    tokens={payload?.tokens ?? []}
-                    assets={payload?.assets ?? {}}
-                    zIndexOverride={1}
-                  />
-                </PreviewModeProvider>
+                <ExternalDocProvider
+                  value={{
+                    components: payload?.components ?? [],
+                    nodes: payload?.nodes ?? {},
+                  }}
+                >
+                  <PreviewModeProvider value={true}>
+                    <CanvasNode
+                      node={previewRoot}
+                      nodes={previewNodes}
+                      tokens={payload?.tokens ?? []}
+                      assets={payload?.assets ?? {}}
+                      zIndexOverride={1}
+                    />
+                  </PreviewModeProvider>
+                </ExternalDocProvider>
               </div>
             </div>
           ) : item.thumbnailUrl ? (

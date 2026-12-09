@@ -60,7 +60,12 @@ import {
   applyPreset as applyShaderPreset,
   defaultShader,
 } from "@/lib/shader";
-import { useEditorStore } from "@/lib/store";
+import {
+  getComponentVariations,
+  resolveNodeWithInspectorState,
+  useEditorStore,
+} from "@/lib/store";
+import { INPUT_PRESETS } from "@/lib/input-presets";
 import ColorPickerModal from "./ColorPickerModal";
 import ThemeColorPopover from "./ThemeColorPopover";
 import ThemeFontPopover from "./ThemeFontPopover";
@@ -96,6 +101,7 @@ import {
   Droplet,
   Gauge,
   Copy,
+  Link2,
 } from "lucide-react";
 import { ScrubbableNumberInput, startScrubbing } from "./ScrubbableNumberInput";
 import { ColorOpacityInput } from "./ColorOpacityInput";
@@ -4119,6 +4125,444 @@ function computeScaleRatio(scaleOption, node) {
 }
 
 // ---------------------------------------------------------------------------
+function InputColorRow({ label, value, defaultValue = "#18181B", tokens = [], onChange, onClear }) {
+  const norm = normalizeCssColor(value || defaultValue);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-[var(--text-2)]">{label}</span>
+        {value && onClear && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[10px] text-[var(--text-3)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <ColorRow
+        color={norm.hex}
+        alpha={norm.alpha ?? 1}
+        tokens={tokens}
+        onChange={(hex, alpha) => {
+          if (alpha != null && alpha < 0.999) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            onChange(`rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 100) / 100})`);
+          } else {
+            onChange(hex.toUpperCase());
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
+  const inp = node?.input && typeof node.input === "object" ? node.input : {};
+  const kind = inp.kind || "text";
+  const patchInput = (patch) =>
+    patchNode(node.id, { input: { ...inp, ...patch } });
+
+  const showPlaceholder = [
+    "text",
+    "email",
+    "password",
+    "search",
+    "number",
+    "url",
+    "tel",
+    "textarea",
+    "select",
+    "file",
+  ].includes(kind);
+  const showLabel = ["checkbox", "switch", "submit", "color", "file"].includes(kind);
+  const showOptions = kind === "select" || kind === "radio";
+  const showMinMax = kind === "number" || kind === "range";
+  const showChecked = kind === "checkbox" || kind === "switch";
+
+  return (
+    <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+      <div className="flex h-9 items-center justify-between">
+        <span className="text-xs font-semibold text-[var(--text-1)]">Input Settings</span>
+        <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--surface-content)] border border-[var(--line)] text-[var(--text-2)]">
+          {kind}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-2 pt-1">
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Type</span>
+          <select
+            value={kind}
+            onChange={(e) => patchInput({ kind: e.target.value })}
+            className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+          >
+            {INPUT_PRESETS.map((p) => (
+              <option key={p.kind} value={p.kind}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {showPlaceholder && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-4 text-[11px] text-[var(--text-2)]">Placeholder</span>
+            <input
+              type="text"
+              value={inp.placeholder ?? ""}
+              onChange={(e) => patchInput({ placeholder: e.target.value })}
+              placeholder="Placeholder text..."
+              className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+            />
+          </div>
+        )}
+
+        {showLabel && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-4 text-[11px] text-[var(--text-2)]">Label</span>
+            <input
+              type="text"
+              value={inp.label ?? ""}
+              onChange={(e) => patchInput({ label: e.target.value })}
+              placeholder="Label text..."
+              className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+            />
+          </div>
+        )}
+
+        {!showChecked && kind !== "file" && kind !== "submit" && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-4 text-[11px] text-[var(--text-2)]">Default</span>
+            <input
+              type="text"
+              value={inp.value ?? ""}
+              onChange={(e) => patchInput({ value: e.target.value })}
+              placeholder="Default value..."
+              className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+            />
+          </div>
+        )}
+
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Field name</span>
+          <input
+            type="text"
+            value={inp.name ?? ""}
+            onChange={(e) => patchInput({ name: e.target.value })}
+            placeholder="e.g. email"
+            className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] font-mono text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+          />
+        </div>
+
+        {showOptions && (
+          <div className="grid grid-cols-12 items-start gap-2">
+            <span className="col-span-4 pt-1.5 text-[11px] text-[var(--text-2)]">Options</span>
+            <textarea
+              rows={2}
+              value={Array.isArray(inp.options) ? inp.options.join(", ") : ""}
+              onChange={(e) =>
+                patchInput({
+                  options: e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder="Option 1, Option 2, Option 3"
+              className="col-span-8 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 py-1 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+            />
+          </div>
+        )}
+
+        {showMinMax && (
+          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            <label className="flex flex-col gap-0.5 text-[10px] text-[var(--text-2)]">
+              <span>Min</span>
+              <input
+                type="number"
+                value={inp.min ?? 0}
+                onChange={(e) => patchInput({ min: Number(e.target.value) })}
+                className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-[var(--text-2)]">
+              <span>Max</span>
+              <input
+                type="number"
+                value={inp.max ?? 100}
+                onChange={(e) => patchInput({ max: Number(e.target.value) })}
+                className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-[var(--text-2)]">
+              <span>Step</span>
+              <input
+                type="number"
+                value={inp.step ?? 1}
+                onChange={(e) => patchInput({ step: Number(e.target.value) || 1 })}
+                className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-[var(--text-1)]">
+          {showChecked && (
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(inp.checked)}
+                onChange={(e) => patchInput({ checked: e.target.checked })}
+                className="accent-[#146EE6]"
+              />
+              <span>Checked</span>
+            </label>
+          )}
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(inp.required)}
+              onChange={(e) => patchInput({ required: e.target.checked })}
+              className="accent-[#146EE6]"
+            />
+            <span>Required</span>
+          </label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(inp.disabled)}
+              onChange={(e) => patchInput({ disabled: e.target.checked })}
+              className="accent-[#146EE6]"
+            />
+            <span>Disabled</span>
+          </label>
+        </div>
+
+        <div className="mt-1.5 pt-2.5 border-t border-[var(--line)] flex flex-col gap-2.5">
+          <span className="text-xs font-medium text-[var(--text-1)]">
+            Input Colors
+          </span>
+          <InputColorRow
+            label="Text"
+            value={node.text?.color ?? ""}
+            defaultValue={kind === "submit" ? "#FFFFFF" : "#18181B"}
+            tokens={tokens}
+            onChange={(val) =>
+              patchNodeText
+                ? patchNodeText(node.id, { color: val })
+                : patchNode(node.id, { text: { ...(node.text || {}), color: val } })
+            }
+            onClear={() =>
+              patchNodeText
+                ? patchNodeText(node.id, { color: kind === "submit" ? "#FFFFFF" : "#18181B" })
+                : patchNode(node.id, { text: { ...(node.text || {}), color: kind === "submit" ? "#FFFFFF" : "#18181B" } })
+            }
+          />
+          {showPlaceholder && (
+            <InputColorRow
+              label="Placeholder"
+              value={inp.placeholderColor ?? ""}
+              defaultValue="#71717A"
+              tokens={tokens}
+              onChange={(val) => patchInput({ placeholderColor: val })}
+              onClear={() => patchInput({ placeholderColor: "" })}
+            />
+          )}
+          {["checkbox", "radio", "range", "switch"].includes(kind) && (
+            <InputColorRow
+              label="Accent"
+              value={inp.accentColor ?? ""}
+              defaultValue="#146EE6"
+              tokens={tokens}
+              onChange={(val) => patchInput({ accentColor: val })}
+              onClear={() => patchInput({ accentColor: "" })}
+            />
+          )}
+          {["text", "email", "password", "search", "number", "url", "tel", "textarea"].includes(kind) && (
+            <InputColorRow
+              label="Caret"
+              value={inp.caretColor ?? ""}
+              defaultValue="#18181B"
+              tokens={tokens}
+              onChange={(val) => patchInput({ caretColor: val })}
+              onClear={() => patchInput({ caretColor: "" })}
+            />
+          )}
+          {!["checkbox", "radio", "switch", "range"].includes(kind) && (
+            <>
+              <InputColorRow
+                label="Focus Border"
+                value={inp.focusBorderColor ?? ""}
+                defaultValue="#146EE6"
+                tokens={tokens}
+                onChange={(val) => patchInput({ focusBorderColor: val })}
+                onClear={() => patchInput({ focusBorderColor: "" })}
+              />
+              <InputColorRow
+                label="Focus Ring"
+                value={inp.focusRingColor ?? ""}
+                defaultValue="rgba(20, 110, 230, 0.2)"
+                tokens={tokens}
+                onChange={(val) => patchInput({ focusRingColor: val })}
+                onClear={() => patchInput({ focusRingColor: "" })}
+              />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LinkSection({ node, patchNode, pages = [] }) {
+  const link = node?.link && typeof node.link === "object" ? node.link : null;
+  const hasUrl = Boolean(link?.url && String(link.url).trim());
+  const [expanded, setExpanded] = useState(hasUrl);
+  const [urlInput, setUrlInput] = useState(link?.url || "");
+
+  useEffect(() => {
+    setUrlInput(link?.url || "");
+    if (link?.url) setExpanded(true);
+  }, [node?.id, link?.url]);
+
+  const commitUrl = (rawUrl, nextTarget) => {
+    const trimmed = String(rawUrl ?? "").trim();
+    if (!trimmed) {
+      patchNode(node.id, { link: null });
+      return;
+    }
+    patchNode(node.id, {
+      link: {
+        url: trimmed,
+        target: nextTarget || link?.target || "_blank",
+      },
+    });
+  };
+
+  if (!expanded && !hasUrl) {
+    return (
+      <div className="border-b border-[var(--line)] pb-1">
+        <div
+          onClick={() => setExpanded(true)}
+          className="group flex h-9 items-center justify-between text-xs cursor-pointer select-none"
+        >
+          <span className="font-normal text-[var(--text-1)] group-hover:text-black dark:group-hover:text-white">
+            Link
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded(true);
+            }}
+            className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-md)] border border-transparent text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] hover:border-[var(--line)] transition-colors cursor-pointer"
+            title="Add clickable link"
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const targetVal = link?.target === "_self" ? "_self" : "_blank";
+  const realPages = (pages || []).filter((p) => !p.isDivider);
+
+  return (
+    <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+      <div className="flex h-9 items-center justify-between">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-1)]">
+          <Link2 size={13} className="text-[#146EE6]" />
+          <span>Link</span>
+        </span>
+        <button
+          type="button"
+          title="Remove link"
+          onClick={() => {
+            setUrlInput("");
+            setExpanded(false);
+            patchNode(node.id, { link: null });
+          }}
+          className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-md)] text-[var(--text-2)] hover:text-[#DC2626] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-2 pt-1">
+        <input
+          type="text"
+          value={urlInput}
+          onChange={(e) => setUrlInput(e.target.value)}
+          onBlur={() => commitUrl(urlInput)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitUrl(urlInput);
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="https://example.com or /pricing"
+          className="h-7 w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] placeholder:text-[var(--text-3)] outline-none focus:border-[#146EE6]"
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => commitUrl(urlInput || "https://", "_blank")}
+              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                targetVal === "_blank"
+                  ? "bg-[#146EE6] text-white"
+                  : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+              }`}
+            >
+              New tab
+            </button>
+            <button
+              type="button"
+              onClick={() => commitUrl(urlInput || "https://", "_self")}
+              className={`px-2 py-0.5 rounded-[4px] font-medium transition-colors cursor-pointer ${
+                targetVal === "_self"
+                  ? "bg-[#146EE6] text-white"
+                  : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+              }`}
+            >
+              Same tab
+            </button>
+          </div>
+
+          {realPages.length > 1 && (
+            <select
+              value={urlInput.startsWith("#page:") ? urlInput : ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v) {
+                  setUrlInput(v);
+                  commitUrl(v, "_self");
+                }
+              }}
+              className="h-6 max-w-[110px] rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[10px] text-[var(--text-2)] outline-none focus:border-[#146EE6]"
+              title="Jump to page"
+            >
+              <option value="">Page jump…</option>
+              {realPages.map((p) => (
+                <option key={p.id} value={`#page:${p.id}`}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Other Styles Section — shows custom CSS name with value + active checkbox + add row
 // Matches Reference Screenshot media_1793923212535_88a7f8ef.png
 // ---------------------------------------------------------------------------
@@ -7703,9 +8147,228 @@ function EmptyInspector({ doc, tokens }) {
   );
 }
 
+function TransitionEffectSection({
+  title,
+  stateKey,
+  transition,
+  onChangeTransition,
+  curTransform,
+  onChangeTransform,
+  onReset,
+  showGroupTrigger = false,
+  groupTrigger = false,
+  onToggleGroupTrigger = null,
+}) {
+  const tr = transition || {
+    duration: stateKey === "pressed" ? 140 : 220,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    delay: 0,
+  };
+
+  const parseTransformEffect = (tStr) => {
+    const s = String(tStr || "").trim();
+    if (!s) return { effect: "none", value: 0 };
+    let m = s.match(/^translateY\((-?\d+(?:\.\d+)?)px\)\s+scale\((-?\d+(?:\.\d+)?)\)$/i);
+    if (m) return { effect: "liftScale", value: Number(m[1]) };
+    m = s.match(/^translateY\((-?\d+(?:\.\d+)?)px\)$/i);
+    if (m) return { effect: "translateY", value: Number(m[1]) };
+    m = s.match(/^translateX\((-?\d+(?:\.\d+)?)px\)$/i);
+    if (m) return { effect: "translateX", value: Number(m[1]) };
+    m = s.match(/^scale\((-?\d+(?:\.\d+)?)\)$/i);
+    if (m) return { effect: "scale", value: Number(m[1]) };
+    m = s.match(/^scaleX\((-?\d+(?:\.\d+)?)\)$/i);
+    if (m) return { effect: "scaleX", value: Number(m[1]) };
+    m = s.match(/^scaleY\((-?\d+(?:\.\d+)?)\)$/i);
+    if (m) return { effect: "scaleY", value: Number(m[1]) };
+    m = s.match(/^rotate\((-?\d+(?:\.\d+)?)deg\)$/i);
+    if (m) return { effect: "rotate", value: Number(m[1]) };
+    m = s.match(/^skewX\((-?\d+(?:\.\d+)?)deg\)$/i);
+    if (m) return { effect: "skewX", value: Number(m[1]) };
+    m = s.match(/^skewY\((-?\d+(?:\.\d+)?)deg\)$/i);
+    if (m) return { effect: "skewY", value: Number(m[1]) };
+    return { effect: "custom", value: s };
+  };
+
+  const EFFECT_META = {
+    none: { label: "None", unit: "", defaultVal: 0 },
+    translateY: { label: "Lift / Move Y", unit: "px", defaultVal: -2, min: -40, max: 40, step: 1 },
+    translateX: { label: "Slide / Move X", unit: "px", defaultVal: 4, min: -40, max: 40, step: 1 },
+    scale: { label: "Scale", unit: "×", defaultVal: stateKey === "pressed" ? 0.97 : 1.03, min: 0.5, max: 1.5, step: 0.01 },
+    scaleX: { label: "Stretch X", unit: "×", defaultVal: 1.05, min: 0.5, max: 1.5, step: 0.01 },
+    scaleY: { label: "Stretch Y", unit: "×", defaultVal: 1.05, min: 0.5, max: 1.5, step: 0.01 },
+    liftScale: { label: "Lift + Scale", unit: "px", defaultVal: -4, min: -30, max: 30, step: 1 },
+    rotate: { label: "Rotate", unit: "deg", defaultVal: 3, min: -45, max: 45, step: 1 },
+    skewX: { label: "Skew X", unit: "deg", defaultVal: -3, min: -25, max: 25, step: 1 },
+    skewY: { label: "Skew Y", unit: "deg", defaultVal: 2, min: -25, max: 25, step: 1 },
+  };
+
+  const parsed = parseTransformEffect(curTransform);
+  const activeEffect = parsed.effect;
+  const meta = EFFECT_META[activeEffect] || EFFECT_META.none;
+
+  const applyEffect = (eff, val) => {
+    if (eff === "none") onChangeTransform("");
+    else if (eff === "translateY") onChangeTransform(`translateY(${val}px)`);
+    else if (eff === "translateX") onChangeTransform(`translateX(${val}px)`);
+    else if (eff === "scale") onChangeTransform(`scale(${val})`);
+    else if (eff === "scaleX") onChangeTransform(`scaleX(${val})`);
+    else if (eff === "scaleY") onChangeTransform(`scaleY(${val})`);
+    else if (eff === "liftScale") onChangeTransform(`translateY(${val}px) scale(1.03)`);
+    else if (eff === "rotate") onChangeTransform(`rotate(${val}deg)`);
+    else if (eff === "skewX") onChangeTransform(`skewX(${val}deg)`);
+    else if (eff === "skewY") onChangeTransform(`skewY(${val}deg)`);
+  };
+
+  return (
+    <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+      <div className="flex h-8 items-center justify-between">
+        <span className="text-xs font-semibold text-[#7C3AED] dark:text-[#C4B5FD]">
+          {title}
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-mono text-[var(--text-3)]">
+            {tr.duration ?? 220}ms
+          </span>
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              className="text-[10px] font-medium text-[var(--text-3)] hover:text-rose-500 cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2 pt-1">
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Duration</span>
+          <div className="col-span-8 flex items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={800}
+              step={20}
+              value={tr.duration ?? 220}
+              onChange={(e) => onChangeTransition({ duration: Number(e.target.value) })}
+              className="flex-1 accent-[#7C3AED]"
+            />
+            <span className="w-10 text-right text-[10px] font-mono text-[var(--text-2)]">
+              {tr.duration ?? 220}ms
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Easing</span>
+          <select
+            value={tr.easing || "cubic-bezier(0.22, 1, 0.36, 1)"}
+            onChange={(e) => onChangeTransition({ easing: e.target.value })}
+            className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#7C3AED]"
+          >
+            <option value="cubic-bezier(0.22, 1, 0.36, 1)">Smooth (Expo)</option>
+            <option value="cubic-bezier(0.34, 1.56, 0.64, 1)">Spring Pop</option>
+            <option value="ease-out">Ease Out</option>
+            <option value="ease-in-out">Ease In-Out</option>
+            <option value="linear">Linear</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Delay</span>
+          <div className="col-span-8 flex items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={400}
+              step={20}
+              value={tr.delay ?? 0}
+              onChange={(e) => onChangeTransition({ delay: Number(e.target.value) })}
+              className="flex-1 accent-[#7C3AED]"
+            />
+            <span className="w-10 text-right text-[10px] font-mono text-[var(--text-2)]">
+              {tr.delay ?? 0}ms
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-12 items-center gap-2">
+          <span className="col-span-4 text-[11px] text-[var(--text-2)]">Effect</span>
+          <select
+            value={activeEffect === "custom" ? "none" : activeEffect}
+            onChange={(e) => {
+              const nextEff = e.target.value;
+              const defVal = EFFECT_META[nextEff]?.defaultVal ?? 0;
+              applyEffect(nextEff, defVal);
+            }}
+            className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#7C3AED]"
+          >
+            <option value="none">None</option>
+            <option value="translateY">Lift / Move Y (px)</option>
+            <option value="translateX">Slide / Move X (px)</option>
+            <option value="scale">Scale (×)</option>
+            <option value="scaleX">Stretch X (×)</option>
+            <option value="scaleY">Stretch Y (×)</option>
+            <option value="liftScale">Lift + Scale (px)</option>
+            <option value="rotate">Rotate (deg)</option>
+            <option value="skewX">Skew X (deg)</option>
+            <option value="skewY">Skew Y (deg)</option>
+          </select>
+        </div>
+
+        {activeEffect !== "none" && activeEffect !== "custom" && (
+          <div className="grid grid-cols-12 items-center gap-2">
+            <span className="col-span-4 text-[11px] text-[var(--text-2)]">Amount</span>
+            <div className="col-span-8 flex items-center gap-2">
+              <input
+                type="range"
+                min={meta.min}
+                max={meta.max}
+                step={meta.step}
+                value={Number.isFinite(parsed.value) ? parsed.value : meta.defaultVal}
+                onChange={(e) => applyEffect(activeEffect, Number(e.target.value))}
+                className="flex-1 accent-[#7C3AED]"
+              />
+              <div className="flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 h-7">
+                <input
+                  type="number"
+                  step={meta.step}
+                  value={Number.isFinite(parsed.value) ? parsed.value : meta.defaultVal}
+                  onChange={(e) => applyEffect(activeEffect, Number(e.target.value))}
+                  className="w-11 bg-transparent text-right text-[11px] font-mono text-[var(--text-1)] outline-none"
+                />
+                <span className="text-[10px] text-[var(--text-3)]">{meta.unit}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showGroupTrigger && onToggleGroupTrigger && (
+          <label className="flex items-center justify-between pt-1 cursor-pointer">
+            <span className="text-[11px] text-[var(--text-2)]">
+              Trigger on parent hover (Group)
+            </span>
+            <input
+              type="checkbox"
+              checked={Boolean(groupTrigger)}
+              onChange={(e) => onToggleGroupTrigger(e.target.checked)}
+              className="accent-[#7C3AED]"
+            />
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Inspector() {
   const doc = useEditorStore((s) => s.doc);
   const selection = useEditorStore((s) => s.selection);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const activeVariationId = useEditorStore((s) => s.activeVariationId);
+  const activeStateKey = useEditorStore((s) => s.activeStateKey);
+  const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
   const setNodePosition = useEditorStore((s) => s.setNodePosition);
   const setNodeSizing = useEditorStore((s) => s.setNodeSizing);
   const setNodeRotation = useEditorStore((s) => s.setNodeRotation);
@@ -7721,8 +8384,69 @@ export default function Inspector() {
   const distributeNodes = useEditorStore((s) => s.distributeNodes);
 
   const tokens = doc.tokens;
+  const activeComp = activeComponentId
+    ? (doc.components || []).find((c) => c.id === activeComponentId) || null
+    : null;
   const selectedNodes = selection.map((id) => doc.nodes[id]).filter(Boolean);
-  const node = selectedNodes.length === 1 ? selectedNodes[0] : null;
+  const rawSingleNode = selectedNodes.length === 1 ? selectedNodes[0] : null;
+  let instRootNode = rawSingleNode;
+  while (instRootNode && !instRootNode.componentRef?.componentId && instRootNode.parentId) {
+    instRootNode = doc.nodes[instRootNode.parentId];
+  }
+  const instComp =
+    !activeComp && instRootNode?.componentRef?.componentId
+      ? (doc.components || []).find((c) => c.id === instRootNode.componentRef.componentId) || null
+      : null;
+  const instVariations = instComp ? getComponentVariations(instComp) : [];
+  const instVariation = instComp
+    ? instVariations.find((v) => v.id === instRootNode.componentRef?.variationId) || instVariations[0]
+    : null;
+  const instStateCfg =
+    instVariation && inspectorStateKey !== "initial"
+      ? instVariation.states?.[inspectorStateKey]
+      : null;
+  const instBaseCfg = instVariation ? instVariation.states?.initial : null;
+  const findMatchingCompNode = (stateRootId) => {
+    if (!stateRootId || !doc.nodes[stateRootId] || !rawSingleNode) return null;
+    if (rawSingleNode.id === instRootNode?.id) return doc.nodes[stateRootId];
+    const targetMaster = rawSingleNode.masterNodeId || rawSingleNode.id;
+    for (const sid of subtreeIds(doc.nodes, stateRootId)) {
+      const sn = doc.nodes[sid];
+      if (sn && (sn.masterNodeId === targetMaster || sn.id === targetMaster)) return sn;
+    }
+    return null;
+  };
+  const instStateNode =
+    instStateCfg?.enabled && instStateCfg?.rootNodeId
+      ? findMatchingCompNode(instStateCfg.rootNodeId)
+      : null;
+  const instVariationBaseNode =
+    !instStateNode && instBaseCfg?.rootNodeId && instVariation?.id !== instVariations[0]?.id
+      ? findMatchingCompNode(instBaseCfg.rootNodeId)
+      : null;
+
+  let node = rawSingleNode;
+  if (rawSingleNode && !activeComp) {
+    if (rawSingleNode.states?.[inspectorStateKey]?.enabled) {
+      node = resolveNodeWithInspectorState(rawSingleNode, inspectorStateKey);
+    } else if (instStateNode && inspectorStateKey !== "initial") {
+      node = {
+        ...rawSingleNode,
+        ...(instStateNode.style ? { style: { ...(rawSingleNode.style || {}), ...instStateNode.style } } : {}),
+        ...(instStateNode.text ? { text: { ...(rawSingleNode.text || {}), ...instStateNode.text } } : {}),
+        ...(instStateNode.rawStyle ? { rawStyle: instStateNode.rawStyle } : {}),
+      };
+    } else if (instVariationBaseNode && inspectorStateKey === "initial") {
+      node = {
+        ...rawSingleNode,
+        ...(instVariationBaseNode.style ? { style: { ...(rawSingleNode.style || {}), ...instVariationBaseNode.style } } : {}),
+        ...(instVariationBaseNode.text ? { text: { ...(rawSingleNode.text || {}), ...instVariationBaseNode.text } } : {}),
+        ...(instVariationBaseNode.rawStyle ? { rawStyle: instVariationBaseNode.rawStyle } : {}),
+      };
+    } else {
+      node = resolveNodeWithInspectorState(rawSingleNode, inspectorStateKey);
+    }
+  }
 
   if (selectedNodes.length === 0) {
     return <EmptyInspector doc={doc} tokens={tokens} />;
@@ -7839,9 +8563,231 @@ export default function Inspector() {
         removeGrid={removeGrid}
       />
 
+      {/* ------------------------------------------------ Node Interaction State Switcher (Initial / Hover / Pressed) */}
+      {!activeComp && rawSingleNode && (
+        <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-semibold text-[var(--text-1)]">State</span>
+            {(rawSingleNode.states?.hover?.enabled ||
+              rawSingleNode.states?.pressed?.enabled ||
+              instVariation?.states?.hover?.enabled ||
+              instVariation?.states?.pressed?.enabled) && (
+              <span className="text-[10px] font-medium text-[#7C3AED] dark:text-[#C4B5FD]">
+                Interactive
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-content)] p-1 border border-[var(--line)]">
+            {[
+              { key: "initial", label: "Initial" },
+              { key: "hover", label: "Hover" },
+              { key: "pressed", label: "Pressed" },
+            ].map((tab) => {
+              const isActive = (inspectorStateKey || "initial") === tab.key;
+              const hasOverrides =
+                tab.key !== "initial" &&
+                Boolean(
+                  rawSingleNode.states?.[tab.key]?.enabled ||
+                    instVariation?.states?.[tab.key]?.enabled,
+                );
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() =>
+                    useEditorStore.getState().setInspectorStateKey(tab.key)
+                  }
+                  className={`relative h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+                    isActive
+                      ? "bg-[#7C3AED] text-white shadow-2xs"
+                      : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {hasOverrides && !isActive && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#7C3AED]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {!activeComp && rawSingleNode && (inspectorStateKey === "hover" || inspectorStateKey === "pressed") && (
+        <TransitionEffectSection
+          title={inspectorStateKey === "hover" ? "Hover Transition" : "Pressed Transition"}
+          stateKey={inspectorStateKey}
+          transition={
+            rawSingleNode.states?.[inspectorStateKey]?.enabled
+              ? rawSingleNode.states[inspectorStateKey].transition
+              : instStateCfg?.enabled
+                ? instStateCfg.transition
+                : undefined
+          }
+          onChangeTransition={(patch) =>
+            useEditorStore
+              .getState()
+              .updateNodeStateTransition(rawSingleNode.id, inspectorStateKey, patch)
+          }
+          curTransform={node?.rawStyle?.transform || ""}
+          onChangeTransform={(tVal) => {
+            const nextRaw = { ...(node?.rawStyle || {}) };
+            if (tVal) nextRaw.transform = tVal;
+            else delete nextRaw.transform;
+            patchNode(rawSingleNode.id, { rawStyle: nextRaw });
+          }}
+          onReset={
+            rawSingleNode.states?.[inspectorStateKey]?.enabled
+              ? () =>
+                  useEditorStore
+                    .getState()
+                    .resetNodeState(rawSingleNode.id, inspectorStateKey)
+              : undefined
+          }
+          showGroupTrigger={Boolean(rawSingleNode?.parentId)}
+          groupTrigger={rawSingleNode?.states?.[inspectorStateKey]?.trigger === "parent"}
+          onToggleGroupTrigger={(checked) =>
+            useEditorStore
+              .getState()
+              .updateNodeStateTransition(rawSingleNode.id, inspectorStateKey, {
+                trigger: checked ? "parent" : "self",
+              })
+          }
+        />
+      )}
+
+      {/* ------------------------------------------------ Hover / Pressed Transition Controls (Component Canvas) */}
+      {activeComp && (activeStateKey === "hover" || activeStateKey === "pressed") && (() => {
+        const vars = getComponentVariations(activeComp);
+        const curVr = vars.find((v) => v.id === activeVariationId) || vars[0];
+        const stCfg = curVr?.states?.[activeStateKey];
+        if (!curVr || !stCfg?.enabled) return null;
+        const rootId = stCfg.rootNodeId;
+        const rootNode = rootId ? doc.nodes[rootId] : null;
+        return (
+          <TransitionEffectSection
+            title={activeStateKey === "hover" ? "Hover Transition" : "Pressed Transition"}
+            stateKey={activeStateKey}
+            transition={stCfg.transition}
+            onChangeTransition={(patch) =>
+              useEditorStore
+                .getState()
+                .updateVariationStateTransition(activeComp.id, curVr.id, activeStateKey, patch)
+            }
+            curTransform={rootNode?.rawStyle?.transform || ""}
+            onChangeTransform={(tVal) => {
+              if (!rootNode) return;
+              const nextRaw = { ...(rootNode.rawStyle || {}) };
+              if (tVal) nextRaw.transform = tVal;
+              else delete nextRaw.transform;
+              patchNode(rootNode.id, { rawStyle: nextRaw });
+            }}
+          />
+        );
+      })()}
+
+      {/* ------------------------------------------------ Component Variation Picker (on Page Instance) */}
+      {!activeComp && (() => {
+        let instNode = node;
+        while (instNode && !instNode.componentRef?.componentId && instNode.parentId) {
+          instNode = doc.nodes[instNode.parentId];
+        }
+        if (!instNode?.componentRef?.componentId) return null;
+        const refComp = (doc.components || []).find((c) => c.id === instNode.componentRef.componentId);
+        if (!refComp) return null;
+        const variations = getComponentVariations(refComp);
+        const curVarId = instNode.componentRef.variationId || variations[0]?.id || "v1";
+        const hasInstanceOverrides = (() => {
+          const stack = [instNode.id];
+          const seen = new Set();
+          while (stack.length) {
+            const cid = stack.pop();
+            if (!cid || seen.has(cid)) continue;
+            seen.add(cid);
+            const cn = doc.nodes[cid];
+            if (!cn) continue;
+            if (cn.instanceOverrides && Object.keys(cn.instanceOverrides).length > 0) return true;
+            if (Array.isArray(cn.childIds)) stack.push(...cn.childIds);
+          }
+          return false;
+        })();
+        return (
+          <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+            <div className="flex h-8 items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#7C3AED] dark:text-[#C4B5FD] truncate">
+                ◇ {refComp.name}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {hasInstanceOverrides && (
+                  <button
+                    type="button"
+                    onClick={() => useEditorStore.getState().resetInstanceToComponent(instNode.id)}
+                    className="text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    title="Reset custom page overrides back to component variation"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => useEditorStore.getState().openComponentCanvas(refComp.id)}
+                  className="text-[11px] font-medium text-[#146EE6] hover:underline cursor-pointer"
+                >
+                  Edit component
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-12 items-center gap-2 pt-1">
+              <span className="col-span-4 text-[11px] text-[var(--text-2)]">Variation</span>
+              <select
+                value={curVarId}
+                onChange={(e) =>
+                  patchNode(instNode.id, {
+                    componentRef: {
+                      ...instNode.componentRef,
+                      variationId: e.target.value,
+                    },
+                  })
+                }
+                className="col-span-8 h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
+              >
+                {variations.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ------------------------------------------------ Input Settings */}
+      {node.type === "input" && (
+        <InputSection node={node} tokens={tokens} patchNode={patchNode} patchNodeText={patchNodeText} />
+      )}
+
       {/* ------------------------------------------------ Text (M2) */}
-      {node.type === "text" && node.text && (
-        <TextSection node={node} tokens={tokens} patchNodeText={patchNodeText} />
+      {(node.type === "text" || node.type === "input") && (
+        <TextSection
+          node={
+            node.text
+              ? node
+              : {
+                  ...node,
+                  text: {
+                    fontFamily: "Inter",
+                    fontSize: 14,
+                    fontWeight: node.input?.kind === "submit" ? 600 : 400,
+                    color: node.input?.kind === "submit" ? "#FFFFFF" : "#18181B",
+                    align: node.input?.kind === "submit" ? "center" : "left",
+                  },
+                }
+          }
+          tokens={tokens}
+          patchNodeText={patchNodeText}
+        />
       )}
 
       {/* ------------------------------------------------ Underline (for Text) */}
@@ -7955,6 +8901,9 @@ export default function Inspector() {
       {(node.type === "frame" || node.type === "artboard") && (
         <GuidesSection node={node} patchNode={patchNode} tokens={tokens} />
       )}
+
+      {/* ------------------------------------------------ Link / Click Action */}
+      <LinkSection node={node} patchNode={patchNode} pages={doc?.pages ?? []} />
 
       {/* ------------------------------------------------ Other styles */}
       <OtherStylesSection node={node} patchStyle={patchStyle} patchNode={patchNode} />

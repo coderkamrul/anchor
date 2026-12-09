@@ -492,4 +492,412 @@ check("Frame 5 codegen fidelity: text drop-shadow, relative on child frames, cle
   assert.ok(html.includes('<span style="color: rgb(227, 198, 244); font-style: italic">surprise</span>'), "Flat span must be produced");
 });
 
+// 16. HTML input default & custom styling across CSS, Tailwind, HTML, and JSX
+check("HTML input default and custom styling emit accurately across all exports", () => {
+  const inputDoc = {
+    tokens: [],
+    nodes: {
+      "form-root": {
+        id: "form-root",
+        name: "Form",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 360 }, h: { kind: "fixed", px: 240 } },
+        layout: { mode: "flex", direction: "column", gap: 12 },
+        childIds: ["inp-email", "inp-submit", "inp-check"],
+      },
+      "inp-email": {
+        id: "inp-email",
+        name: "Email Input",
+        type: "input",
+        parentId: "form-root",
+        size: { w: { kind: "fixed", px: 320 }, h: { kind: "fixed", px: 44 } },
+        input: { kind: "email", placeholder: "you@example.com", name: "email" },
+        text: { fontFamily: "Inter", fontSize: 14, fontWeight: 400, color: "#18181B", align: "left" },
+        style: {
+          fill: { kind: "solid", color: "#FFFFFF" },
+          border: { width: 1, style: "solid", side: "all", color: "#D4D4D8" },
+          radius: 8,
+        },
+      },
+      "inp-submit": {
+        id: "inp-submit",
+        name: "Submit Button",
+        type: "input",
+        parentId: "form-root",
+        size: { w: { kind: "fixed", px: 320 }, h: { kind: "fixed", px: 44 } },
+        input: { kind: "submit", label: "Send" },
+        text: { fontFamily: "Inter", fontSize: 15, fontWeight: 600, color: "#FFFFFF", align: "center" },
+        style: {
+          fill: { kind: "solid", color: "#4F46E5" },
+          border: { width: 0, color: "#D4D4D8" },
+          radius: 10,
+        },
+      },
+      "inp-check": {
+        id: "inp-check",
+        name: "Terms Checkbox",
+        type: "input",
+        parentId: "form-root",
+        size: { w: { kind: "fixed", px: 240 }, h: { kind: "fixed", px: 32 } },
+        input: { kind: "checkbox", label: "Accept terms", checked: true },
+        text: { fontFamily: "Inter", fontSize: 14, fontWeight: 400, color: "#18181B" },
+        style: { fill: { kind: "none" }, border: { width: 0, color: "#D4D4D8" }, radius: 8 },
+      },
+    },
+  };
+
+  const css = C.nodeToCss(inputDoc.nodes["form-root"], inputDoc);
+  assert.ok(css.includes("border: 1px solid #D4D4D8;"), "CSS should emit border from b.color");
+  assert.ok(css.includes("padding: 0 12px;"), "CSS should emit default input horizontal padding");
+  assert.ok(css.includes("font-size: 14px;"), "CSS should emit input font-size");
+  assert.ok(css.includes("background: transparent;"), "CSS should emit background: transparent for none-fill inputs");
+  assert.ok(css.includes("border: none;"), "CSS should emit border: none for borderless inputs");
+
+  const twHtml = C.nodeToTailwindHtml(inputDoc.nodes["form-root"], inputDoc);
+  assert.ok(twHtml.includes("border-[1px] border-solid border-[#D4D4D8]"), "Tailwind HTML should emit input border from b.color");
+  assert.ok(twHtml.includes("px-[12px]"), "Tailwind HTML should emit default input padding");
+  assert.ok(twHtml.includes("bg-[#4F46E5]"), "Tailwind HTML should emit submit fill");
+  assert.ok(twHtml.includes("text-[#FFFFFF]"), "Tailwind HTML should emit submit text color");
+  assert.ok(twHtml.includes("bg-transparent"), "Tailwind HTML should emit bg-transparent for none-fill checkbox");
+  assert.ok(twHtml.includes("accent-color: #146EE6"), "Tailwind HTML should emit checkbox accent-color");
+});
+
+// 17. State effects (per-node hover/pressed + component variation nested child states)
+check("State hover/pressed effects, transitions, and component variation child states emit across all exports", () => {
+  const stateDoc = {
+    tokens: [],
+    components: [
+      {
+        id: "comp-cta",
+        name: "CTA Button",
+        variations: [
+          {
+            id: "v1",
+            name: "V1",
+            states: {
+              initial: { rootNodeId: "m-root" },
+              hover: {
+                enabled: true,
+                rootNodeId: "mh-root",
+                transition: { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", delay: 0 },
+              },
+            },
+          },
+        ],
+      },
+    ],
+    nodes: {
+      "page-root": {
+        id: "page-root",
+        name: "Page",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 600 }, h: { kind: "fixed", px: 300 } },
+        layout: { mode: "flex", direction: "row", gap: 16 },
+        childIds: ["hover-card", "inst-cta"],
+      },
+      "hover-card": {
+        id: "hover-card",
+        name: "Card",
+        type: "frame",
+        parentId: "page-root",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 60 } },
+        style: { fill: { kind: "solid", color: "#18181B" }, radius: 12 },
+        states: {
+          hover: {
+            enabled: true,
+            style: { fill: { kind: "solid", color: "#FF6B1A" } },
+            rawStyle: { transform: "translateY(-4px) scale(1.03)" },
+            transition: { duration: 180, easing: "ease-out", delay: 0 },
+          },
+          pressed: {
+            enabled: true,
+            rawStyle: { transform: "scale(0.97)" },
+          },
+        },
+        childIds: [],
+      },
+      "inst-cta": {
+        id: "inst-cta",
+        name: "CTA Instance",
+        type: "frame",
+        parentId: "page-root",
+        masterNodeId: "m-root",
+        componentRef: { componentId: "comp-cta", variationId: "v1" },
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#111111" }, radius: 10 },
+        childIds: ["inst-label"],
+      },
+      "inst-label": {
+        id: "inst-label",
+        name: "Label",
+        type: "text",
+        parentId: "inst-cta",
+        masterNodeId: "m-label",
+        text: { content: "Go", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "m-root": {
+        id: "m-root",
+        name: "CTA",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#111111" }, radius: 10 },
+        childIds: ["m-label"],
+      },
+      "m-label": {
+        id: "m-label",
+        name: "Label",
+        type: "text",
+        parentId: "m-root",
+        text: { content: "Go", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "mh-root": {
+        id: "mh-root",
+        name: "CTA Hover",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#FF6B1A" }, radius: 10 },
+        rawStyle: { transform: "translateY(-2px)" },
+        childIds: ["mh-label"],
+      },
+      "mh-label": {
+        id: "mh-label",
+        name: "Label Hover",
+        type: "text",
+        parentId: "mh-root",
+        masterNodeId: "m-label",
+        text: { content: "Go", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#000000" } },
+      },
+    },
+  };
+
+  const css = C.nodeToCss(stateDoc.nodes["page-root"], stateDoc);
+  assert.ok(css.includes(":hover"), "CSS should include :hover rules");
+  assert.ok(css.includes(":active"), "CSS should include :active rules");
+  assert.ok(css.includes("translateY(-4px) scale(1.03)"), "CSS should include hover transform effect");
+  assert.ok(css.includes("scale(0.97)"), "CSS should include pressed transform effect");
+  assert.ok(css.includes("transition: all 180ms ease-out 0ms;"), "CSS should include hover transition");
+  assert.ok(css.includes("translateY(-2px)"), "CSS should include component variation hover transform");
+  assert.ok(/:hover\s+\.\S+/.test(css), "CSS should include descendant selector for component child hover");
+
+  const htmlCss = C.nodeToHtmlDocument(stateDoc.nodes["page-root"], stateDoc);
+  assert.ok(htmlCss.includes(":hover"), "HTML+CSS should include :hover rules");
+  assert.ok(htmlCss.includes(":active"), "HTML+CSS should include :active rules");
+  assert.ok(htmlCss.includes("translateY(-4px) scale(1.03)"), "HTML+CSS should include hover transform effect");
+  assert.ok(/:hover\s+\.anchor-n-\d+/.test(htmlCss), "HTML+CSS should include component child :hover rule");
+
+  const twHtml = C.nodeToTailwindHtml(stateDoc.nodes["page-root"], stateDoc);
+  assert.ok(twHtml.includes(":hover"), "Tailwind HTML should include :hover rules");
+  assert.ok(twHtml.includes(":active"), "Tailwind HTML should include :active rules");
+  assert.ok(twHtml.includes("translateY(-4px) scale(1.03)"), "Tailwind HTML should include hover transform effect");
+  assert.ok(/\.anchor-inst-cta:hover\s+\.anchor-inst-label/.test(twHtml), "Tailwind HTML should include component child :hover rule");
+});
+
+// 18. Component instance variation switching (V2) resolves V2 initial + V2 hover without V1 mixup
+check("Component instance switched to V2 exports V2 initial tree, styles, and V2 hover rules cleanly", () => {
+  const varDoc = {
+    tokens: [],
+    components: [
+      {
+        id: "comp-btn",
+        name: "CTA Button",
+        variations: [
+          {
+            id: "v1",
+            name: "V1",
+            states: {
+              initial: { rootNodeId: "v1-root" },
+              hover: { enabled: true, rootNodeId: "v1-hover" },
+            },
+          },
+          {
+            id: "v2",
+            name: "V2",
+            states: {
+              initial: { rootNodeId: "v2-root" },
+              hover: { enabled: true, rootNodeId: "v2-hover" },
+            },
+          },
+        ],
+      },
+    ],
+    nodes: {
+      "page-inst": {
+        id: "page-inst",
+        name: "CTA Button",
+        type: "frame",
+        masterNodeId: "v1-root",
+        componentRef: { componentId: "comp-btn", variationId: "v2" },
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#18181B" }, radius: 12 },
+        childIds: ["page-inst-txt"],
+      },
+      "page-inst-txt": {
+        id: "page-inst-txt",
+        name: "Label",
+        type: "text",
+        parentId: "page-inst",
+        masterNodeId: "v1-txt",
+        text: { content: "Get started", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "v1-root": {
+        id: "v1-root",
+        name: "CTA",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#18181B" }, radius: 12 },
+        childIds: ["v1-txt"],
+      },
+      "v1-txt": {
+        id: "v1-txt",
+        name: "Label",
+        type: "text",
+        parentId: "v1-root",
+        text: { content: "Get started", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "v1-hover": {
+        id: "v1-hover",
+        name: "CTA Hover",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#FF6B1A" }, radius: 12 },
+        childIds: ["v1-hover-txt"],
+      },
+      "v1-hover-txt": {
+        id: "v1-hover-txt",
+        name: "Label",
+        type: "text",
+        parentId: "v1-hover",
+        masterNodeId: "v1-txt",
+        text: { content: "Get started", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#000000" } },
+      },
+      "v2-root": {
+        id: "v2-root",
+        name: "CTA",
+        type: "frame",
+        masterNodeId: "v1-root",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#16A34A" }, radius: 12 },
+        childIds: ["v2-txt", "v2-badge"],
+      },
+      "v2-txt": {
+        id: "v2-txt",
+        name: "Label",
+        type: "text",
+        parentId: "v2-root",
+        masterNodeId: "v1-txt",
+        text: { content: "Order Now !", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "v2-badge": {
+        id: "v2-badge",
+        name: "Badge",
+        type: "text",
+        parentId: "v2-root",
+        masterNodeId: "v2-badge-master",
+        text: { content: "NEW", fontFamily: "Inter", fontSize: 11, fontWeight: 700 },
+        style: { fill: { kind: "solid", color: "#FEF08A" } },
+      },
+      "v2-hover": {
+        id: "v2-hover",
+        name: "CTA Hover",
+        type: "frame",
+        masterNodeId: "v1-root",
+        size: { w: { kind: "fixed", px: 200 }, h: { kind: "fixed", px: 52 } },
+        style: { fill: { kind: "solid", color: "#15803D" }, radius: 12 },
+        childIds: ["v2-hover-txt", "v2-hover-badge"],
+      },
+      "v2-hover-txt": {
+        id: "v2-hover-txt",
+        name: "Label",
+        type: "text",
+        parentId: "v2-hover",
+        masterNodeId: "v1-txt",
+        text: { content: "Order Now !", fontFamily: "Inter", fontSize: 14, fontWeight: 600 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+      "v2-hover-badge": {
+        id: "v2-hover-badge",
+        name: "Badge",
+        type: "text",
+        parentId: "v2-hover",
+        masterNodeId: "v2-badge-master",
+        text: { content: "NEW", fontFamily: "Inter", fontSize: 11, fontWeight: 700 },
+        style: { fill: { kind: "solid", color: "#FFFFFF" } },
+      },
+    },
+  };
+
+  const htmlCss = C.nodeToHtmlDocument(varDoc.nodes["page-inst"], varDoc);
+  assert.ok(htmlCss.includes("#16A34A"), "HTML+CSS should emit V2 initial green fill");
+  assert.ok(htmlCss.includes("#15803D"), "HTML+CSS should emit V2 hover fill");
+  assert.ok(htmlCss.includes("Order Now !"), "HTML+CSS should emit V2 text content");
+  assert.ok(htmlCss.includes("NEW"), "HTML+CSS should emit V2 extra child node");
+  assert.ok(!htmlCss.includes("#18181B"), "HTML+CSS must NOT mix in V1 initial fill");
+  assert.ok(!htmlCss.includes("#FF6B1A"), "HTML+CSS must NOT mix in V1 hover fill");
+  assert.ok(!htmlCss.includes("Get started"), "HTML+CSS must NOT mix in V1 text");
+
+  const twHtml = C.nodeToTailwindHtml(varDoc.nodes["page-inst"], varDoc);
+  assert.ok(twHtml.includes("bg-[#16A34A]"), "Tailwind HTML should emit V2 initial green fill");
+  assert.ok(twHtml.includes("Order Now !"), "Tailwind HTML should emit V2 text");
+  assert.ok(!twHtml.includes("Get started"), "Tailwind HTML must NOT mix in V1 text");
+});
+
+// 19. SVG icons (stroke-based svgMarkup) and standalone path nodes render visibly across exports
+check("Stroke-based SVG icons and standalone path nodes render accurately across exports", () => {
+  const iconDoc = {
+    tokens: [],
+    nodes: {
+      "icon-box": {
+        id: "icon-box",
+        name: "Icons",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 120 }, h: { kind: "fixed", px: 60 } },
+        layout: { mode: "flex", direction: "row", gap: 12 },
+        childIds: ["svg-stroke", "path-tri"],
+      },
+      "svg-stroke": {
+        id: "svg-stroke",
+        name: "Spark Icon",
+        type: "svg",
+        parentId: "icon-box",
+        size: { w: { kind: "fixed", px: 24 }, h: { kind: "fixed", px: 24 } },
+        viewBox: "0 0 24 24",
+        style: { fill: { kind: "solid", color: "#38BDF8" } },
+        svgMarkup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>',
+      },
+      "path-tri": {
+        id: "path-tri",
+        name: "Corner Accent",
+        type: "path",
+        parentId: "icon-box",
+        size: { w: { kind: "fixed", px: 16 }, h: { kind: "fixed", px: 16 } },
+        style: { fill: { kind: "solid", color: "#FF6B1A" } },
+        path: {
+          closed: true,
+          anchors: [
+            { x: 0, y: 0, in: null, out: null },
+            { x: 16, y: 0, in: null, out: null },
+            { x: 16, y: 16, in: null, out: null },
+          ],
+        },
+      },
+    },
+  };
+
+  const htmlCss = C.nodeToHtmlDocument(iconDoc.nodes["icon-box"], iconDoc);
+  assert.ok(htmlCss.includes('stroke="currentColor"'), "HTML+CSS should preserve stroke='currentColor' on SVG");
+  assert.ok(htmlCss.includes('stroke-width="2"'), "HTML+CSS should preserve stroke-width on SVG");
+  assert.ok(htmlCss.includes('<path d="M 0 0 L 16 0 L 16 16 L 0 0 Z" fill="#FF6B1A"'), "HTML+CSS should render path node as SVG path");
+
+  const jsx = C.nodeToReactJsx(iconDoc.nodes["icon-box"], iconDoc);
+  assert.ok(jsx.includes('strokeWidth="2"'), "JSX should camelCase strokeWidth on SVG");
+  assert.ok(jsx.includes('fill="#FF6B1A"'), "JSX should render standalone path node fill");
+});
+
 console.log(`\n${passed} codegen checks passed`);

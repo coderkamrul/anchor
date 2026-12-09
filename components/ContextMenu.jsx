@@ -40,11 +40,14 @@ export function ContextMenu({
   onToggleVisibility,
   onToggleLock,
   onToggleShowcase,
+  onCreateComponent,
+  onCreateVariation,
   onCollapseAll,
   onDelete,
 }) {
   const uiMode = useEditorStore((s) => s.uiMode);
   const selection = useEditorStore((s) => s.selection ?? []);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
   const doc = useEditorStore((s) => s.doc);
   const alignSelection = useEditorStore((s) => s.alignSelection);
   const distributeSelection = useEditorStore((s) => s.distributeSelection);
@@ -964,6 +967,22 @@ export function ContextMenu({
             </span>
           </button>
 
+          {(activeComponentId || targetNode?.componentRef?.componentId) && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) =>
+                handleAction(() => onCreateVariation && onCreateVariation(targetId), e)
+              }
+              className="flex items-center justify-between px-2.5 py-0.5 h-[23px] rounded-[5px] text-left transition-colors hover:bg-[#F4F4F5] dark:hover:bg-[#2C2C2E] cursor-pointer text-[#222222] dark:text-[#EDEDED]"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 inline-flex items-center justify-center text-[11px] text-[#7C3AED]">+</span>
+                <span>Create variation</span>
+              </span>
+            </button>
+          )}
+
           {targetNode?.type === "frame" && (
             <button
               type="button"
@@ -986,6 +1005,38 @@ export function ContextMenu({
                   Public
                 </span>
               )}
+            </button>
+          )}
+
+          {(activeComponentId || targetNode?.componentRef?.componentId) && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) =>
+                handleAction(() => onCreateVariation && onCreateVariation(targetId), e)
+              }
+              className="flex items-center justify-between px-2.5 py-0.5 h-[23px] rounded-[5px] text-left transition-colors hover:bg-[#F4F4F5] dark:hover:bg-[#2C2C2E] cursor-pointer text-[#222222] dark:text-[#EDEDED]"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 inline-flex items-center justify-center text-[11px] text-[#7C3AED]">+</span>
+                <span>Create variation</span>
+              </span>
+            </button>
+          )}
+
+          {targetNode?.type === "frame" && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) =>
+                handleAction(() => onCreateComponent && onCreateComponent(targetId), e)
+              }
+              className="flex items-center justify-between px-2.5 py-0.5 h-[23px] rounded-[5px] text-left transition-colors hover:bg-[#F4F4F5] dark:hover:bg-[#2C2C2E] cursor-pointer text-[#222222] dark:text-[#EDEDED]"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 inline-flex items-center justify-center text-[11px] text-[#7C3AED]">◇</span>
+                <span>Create component</span>
+              </span>
             </button>
           )}
 

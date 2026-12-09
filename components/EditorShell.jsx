@@ -40,7 +40,9 @@ import UpgradeDialog from "./UpgradeDialog";
 import ConnectAgentModal from "./ConnectAgentModal";
 import AddSvgModal from "./AddSvgModal";
 import ShaderModal from "./ShaderModal";
+import InputsDrawer from "./InputsDrawer";
 import FramePreviewModal from "./FramePreviewModal";
+import FrameCodeModal from "./FrameCodeModal";
 import AiCreateButtons, {
   AiChatFloating,
   AiChatSidebar,
@@ -77,7 +79,7 @@ import {
   cleanupDiscardedUploads,
   flushSavedMediaToCloud,
 } from "@/lib/doc-assets";
-import { useEditorStore, createNode } from "@/lib/store";
+import { useEditorStore, createNode, getComponentVariations } from "@/lib/store";
 import { preloadDocGoogleFonts } from "@/lib/google-fonts";
 import { signOut, useSession } from "@/lib/auth";
 import {
@@ -112,6 +114,7 @@ import {
   File,
   BookOpen,
   MoreHorizontal,
+  Trash2,
 } from "lucide-react";
 import {
   PageContextMenu,
@@ -1349,6 +1352,11 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
   const [nodeNameVal, setNodeNameVal] = useState("");
   const [collapsedNodes, setCollapsedNodes] = useState({});
   const [pagesCollapsed, setPagesCollapsed] = useState(false);
+  const [componentsCollapsed, setComponentsCollapsed] = useState(false);
+  const [renamingCompId, setRenamingCompId] = useState(null);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const activeVariationId = useEditorStore((s) => s.activeVariationId);
+  const activeStateKey = useEditorStore((s) => s.activeStateKey);
 
   // Drag and drop state across frames & siblings
   const [draggingId, setDraggingId] = useState(null);
@@ -1377,7 +1385,32 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
       }
     }
   };
-  if (activePage?.rootNodeIds) {
+  const activeComp = activeComponentId
+    ? (doc.components || []).find((c) => c.id === activeComponentId) || null
+    : null;
+  if (activeComp) {
+    const vars = getComponentVariations(activeComp);
+    const STATE_LABELS = { initial: "Initial", hover: "Hover", pressed: "Pressed" };
+    for (const vr of vars) {
+      for (const sKey of ["initial", "hover", "pressed"]) {
+        const stCfg = vr.states?.[sKey];
+        const isEnabled = sKey === "initial" || Boolean(stCfg?.enabled);
+        const rid = stCfg?.rootNodeId || (sKey === "initial" && vr.id === vars[0]?.id ? activeComp.rootNodeId : null);
+        if (!isEnabled || !rid || !doc.nodes[rid]) continue;
+        visibleLayerRows.push({
+          isStateHeader: true,
+          id: `state-hdr-${vr.id}-${sKey}`,
+          label: `${vr.name} · ${STATE_LABELS[sKey]}`,
+          variationId: vr.id,
+          stateKey: sKey,
+          isActive:
+            (activeVariationId || vars[0]?.id) === vr.id &&
+            (activeStateKey || "initial") === sKey,
+        });
+        walkVisible([rid], 0);
+      }
+    }
+  } else if (activePage?.rootNodeIds) {
     walkVisible(activePage.rootNodeIds, 0);
   }
 
@@ -2009,6 +2042,109 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
             )}
           </div>
 
+          {/* 1B. Components Accordion (only shown when doc.components has >= 1 component, capped height so Layers remain visible) */}
+          {(doc.components?.length || 0) > 0 && (
+            <div className="shrink-0 border-b border-[var(--line)] px-2.5 pt-2 pb-2">
+              <div className="flex items-center justify-between pb-1.5 px-1">
+                <button
+                  type="button"
+                  onClick={() => setComponentsCollapsed(!componentsCollapsed)}
+                  className="flex items-center gap-1.5 text-[12px] font-normal text-[#18181B] dark:text-zinc-200 hover:text-[var(--text-1)] cursor-pointer"
+                >
+                  {componentsCollapsed ? (
+                    <ChevronRight size={11} className="text-[#71717A]" />
+                  ) : (
+                    <ChevronDown size={11} className="text-[#71717A]" />
+                  )}
+                  <span>Components</span>
+                  <span className="text-[10px] text-[#71717A]">
+                    ({doc.components.length})
+                  </span>
+                </button>
+              </div>
+
+              {!componentsCollapsed && (
+                <div className="flex flex-col gap-0.5 max-h-[180px] overflow-y-auto no-scrollbar">
+                  {doc.components.map((comp) => {
+                    const isActiveComp = comp.id === activeComponentId;
+                    const variantCount = comp.variants?.length || 1;
+                    return (
+                      <div
+                        key={comp.id}
+                        draggable={!previewing}
+                        onDragStart={(e) => {
+                          if (previewing) return;
+                          e.dataTransfer.setData("application/x-anchor-component", comp.id);
+                          e.dataTransfer.effectAllowed = "copy";
+                        }}
+                        onClick={() => useEditorStore.getState().openComponentCanvas(comp.id)}
+                        title="Click to edit component & variants · Drag onto canvas to place instance"
+                        className={`group/comp flex h-7 w-full items-center justify-between rounded-[6px] px-2 text-left text-[12px] cursor-pointer transition-colors ${
+                          isActiveComp
+                            ? "bg-[#7C3AED]/15 text-[#6D28D9] dark:text-[#C4B5FD] font-medium"
+                            : "text-[#3F3F46] dark:text-zinc-300 hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <div
+                          className="flex items-center gap-1.5 min-w-0 flex-1"
+                          onDoubleClick={(e) => {
+                            if (previewing) return;
+                            e.stopPropagation();
+                            setRenamingCompId(comp.id);
+                          }}
+                        >
+                          <span className="text-[11px] text-[#7C3AED] dark:text-[#A78BFA] shrink-0">
+                            ◇
+                          </span>
+                          {renamingCompId === comp.id ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              defaultValue={comp.name}
+                              onClick={(e) => e.stopPropagation()}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onBlur={(e) => {
+                                const next = e.currentTarget.value.trim();
+                                if (next) useEditorStore.getState().renameComponent(comp.id, next);
+                                setRenamingCompId(null);
+                              }}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === "Enter") e.currentTarget.blur();
+                                if (e.key === "Escape") setRenamingCompId(null);
+                              }}
+                              className="h-5 w-full rounded border border-[#7C3AED] bg-[var(--surface-content)] px-1 text-[11px] text-[var(--text-1)] outline-none"
+                            />
+                          ) : (
+                            <span className="truncate">{comp.name}</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {variantCount > 1 && (
+                            <span className="text-[10px] text-[#71717A] dark:text-zinc-400">
+                              {variantCount}v
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            title="Delete component"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              useEditorStore.getState().deleteComponent(comp.id);
+                            }}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded text-[#71717A] opacity-65 group-hover/comp:opacity-100 hover:bg-rose-500/10 hover:text-[#DC2626] transition-all cursor-pointer"
+                          >
+                            <Trash2 size={13} strokeWidth={1.8} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 2. Layers Section - INDEPENDENT SCROLL AREA (Matching reference screenshot) */}
           <div
             className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col py-1"
@@ -2027,7 +2163,28 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
             }}
           >
             <div className="flex flex-col">
-              {visibleLayerRows.map(({ node, depth }) => {
+              {visibleLayerRows.map((row) => {
+                if (row.isStateHeader) {
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() =>
+                        useEditorStore
+                          .getState()
+                          .selectVariationState(row.variationId, row.stateKey)
+                      }
+                      className={`mt-1.5 mb-0.5 mx-2 flex items-center justify-between rounded px-2 py-0.5 text-[10px] font-semibold tracking-wide transition-colors cursor-pointer ${
+                        row.isActive
+                          ? "bg-[#7C3AED]/15 text-[#6D28D9] dark:text-[#C4B5FD]"
+                          : "text-[#71717A] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)]"
+                      }`}
+                    >
+                      <span>{row.label}</span>
+                    </button>
+                  );
+                }
+                const { node, depth } = row;
                 const isSelected = selection.includes(node.id);
                 const isHidden = !!(node.hidden || node.visible === false || node.style?.opacity === 0);
                 const isLocked = !!node.locked;
@@ -2367,6 +2524,8 @@ function ToolButtons() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const setActiveTool = useEditorStore((s) => s.setActiveTool);
   const commentsPanelOpen = useEditorStore((s) => s.commentsPanelOpen);
+  const inputsDrawerOpen = useEditorStore((s) => s.inputsDrawerOpen);
+  const toggleInputsDrawer = useEditorStore((s) => s.toggleInputsDrawer);
   const tokens = useEditorStore((s) => s.doc?.tokens || []);
   const [breakpointsOpen, setBreakpointsOpen] = useState(false);
   const breakpointsMenuRef = useRef(null);
@@ -2910,6 +3069,25 @@ function ToolButtons() {
         </div>
       </div>
 
+      {/* 8B. HTML Inputs Drawer */}
+      <div className="relative group">
+        <button
+          type="button"
+          onClick={toggleInputsDrawer}
+          className={`${btnBase} ${inputsDrawerOpen ? activeCls : inactiveCls}`}
+          title="HTML Inputs & Form Controls"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="6" width="18" height="12" rx="2.5" />
+            <path d="M7.5 10v4" />
+            <path d="M11 12h5.5" />
+          </svg>
+        </button>
+        <div className={tooltipCls}>
+          <span>HTML Inputs</span>
+        </div>
+      </div>
+
       {/* 9. Image (Upload / Place image) */}
       <div className="relative group">
         <button
@@ -3312,6 +3490,8 @@ function RightSidebar({ previewing, fileId, meta, setMeta }) {
   const [isResizing, setIsResizing] = useState(false);
 
   const commentsPanelOpen = useEditorStore((s) => s.commentsPanelOpen);
+  const inputsDrawerOpen = useEditorStore((s) => s.inputsDrawerOpen);
+  const toggleInputsDrawer = useEditorStore((s) => s.toggleInputsDrawer);
   const activeCommentId = useEditorStore((s) => s.activeCommentId);
   const commentDraft = useEditorStore((s) => s.commentDraft);
   const activeTool = useEditorStore((s) => s.activeTool);
@@ -4014,7 +4194,9 @@ export default function EditorShell({ fileId }) {
         isOpen={isShaderModalOpen}
         onClose={() => setIsShaderModalOpen(false)}
       />
+      <InputsDrawer />
       <FramePreviewModal />
+      <FrameCodeModal />
       {pendingLeaveHref && (
         <div
           className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
