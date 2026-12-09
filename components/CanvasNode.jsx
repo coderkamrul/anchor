@@ -2043,22 +2043,43 @@ export default function CanvasNode({
     }
   }
 
+function applySafeTransition(styleObj, transitionCss) {
+  if (transitionCss) {
+    delete styleObj.transitionProperty;
+    delete styleObj.transitionDuration;
+    delete styleObj.transitionTimingFunction;
+    delete styleObj.transitionDelay;
+    styleObj.transition = transitionCss;
+  } else if (
+    styleObj.transition &&
+    (styleObj.transitionDuration !== undefined ||
+      styleObj.transitionProperty !== undefined ||
+      styleObj.transitionTimingFunction !== undefined ||
+      styleObj.transitionDelay !== undefined)
+  ) {
+    delete styleObj.transitionDuration;
+    delete styleObj.transitionProperty;
+    delete styleObj.transitionTimingFunction;
+    delete styleObj.transitionDelay;
+  }
+  return styleObj;
+}
+
   const isNodeHidden = Boolean(
     node.hidden ||
     node.style?.opacity === 0 ||
     node.rawStyle?.display === "none" ||
     node.rawStyle?.visibility === "hidden"
   );
-  const common = {
+  const common = applySafeTransition({
     ...box,
     ...styleProps(node, tokens, isPreviewMode),
     userSelect: isPreviewMode ? "text" : "none",
     boxSizing: "border-box",
-    ...(effectiveTransitionCss ? { transition: effectiveTransitionCss } : {}),
     ...(node.clipContent || node.style?.overflow === "hidden" ? { overflow: "hidden" } : {}),
     ...(isNodeHidden ? { display: "none" } : {}),
     ...(node.locked ? { pointerEvents: "none" } : {}),
-  };
+  }, effectiveTransitionCss || null);
   // Canvas elements must never display internal scrollbars
   if (common.overflow === "scroll" || common.overflow === "auto") delete common.overflow;
   if (common.overflowX === "scroll" || common.overflowX === "auto") delete common.overflowX;
@@ -2899,22 +2920,17 @@ export default function CanvasNode({
         }
         onMouseDown={hasInteractiveState ? () => setInstancePressed(true) : undefined}
         onMouseUp={hasInteractiveState ? () => setInstancePressed(false) : undefined}
-        style={{
+        style={applySafeTransition({
           ...common,
           ...frameRawProps,
           ...fillProps(node, tokens, assets),
           ...frameBgOverrides,
           ...containerProps,
-          ...(effectiveTransitionCss
-            ? { transition: effectiveTransitionCss }
-            : hasInteractiveState || activeInstanceOverrides
-              ? { transition: "all 220ms cubic-bezier(0.22, 1, 0.36, 1)" }
-              : {}),
           ...(linkUrl || (isPreviewMode && isInsideLink)
             ? { cursor: "pointer" }
             : {}),
           ...(isNodeHidden ? { display: "none" } : {}),
-        }}
+        }, effectiveTransitionCss || (hasInteractiveState || activeInstanceOverrides ? "all 220ms cubic-bezier(0.22, 1, 0.36, 1)" : null))}
       >
         {node.mediaLoading && (
           <div
