@@ -900,4 +900,65 @@ check("Stroke-based SVG icons and standalone path nodes render accurately across
   assert.ok(jsx.includes('fill="#FF6B1A"'), "JSX should render standalone path node fill");
 });
 
+// 20. Fluid responsive sizing for wide root frames (1920px) and containers (>260px), keeping small icons fixed
+check("Wide root frames and >260px containers export fluid width + max-width while small icons stay fixed", () => {
+  const fluidDoc = {
+    tokens: [],
+    nodes: {
+      "desktop-root": {
+        id: "desktop-root",
+        name: "Desktop Hero",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 1920 }, h: { kind: "fixed", px: 900 } },
+        layout: { mode: "flex", direction: "column", align: "center" },
+        childIds: ["inner-container"],
+      },
+      "inner-container": {
+        id: "inner-container",
+        name: "Inner Container",
+        type: "frame",
+        parentId: "desktop-root",
+        size: { w: { kind: "fixed", px: 1440 }, h: { kind: "fit" } },
+        layout: { mode: "flex", direction: "row", gap: 16, align: "center" },
+        childIds: ["email-input", "badge-icon"],
+      },
+      "email-input": {
+        id: "email-input",
+        name: "Email Input",
+        type: "input",
+        parentId: "inner-container",
+        size: { w: { kind: "fixed", px: 320 }, h: { kind: "fixed", px: 44 } },
+        input: { inputType: "email", placeholder: "you@example.com" },
+      },
+      "badge-icon": {
+        id: "badge-icon",
+        name: "Badge Icon",
+        type: "svg",
+        parentId: "inner-container",
+        size: { w: { kind: "fixed", px: 24 }, h: { kind: "fixed", px: 24 } },
+        viewBox: "0 0 24 24",
+        svgMarkup: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+      },
+    },
+  };
+
+  const htmlCss = C.nodeToHtmlDocument(fluidDoc.nodes["desktop-root"], fluidDoc);
+  assert.ok(!htmlCss.includes("width: 1920px"), "HTML+CSS should not hardcode width: 1920px on root frame");
+  assert.ok(htmlCss.includes("width: 100%;"), "HTML+CSS should use width: 100% for fluid root/containers");
+  assert.ok(htmlCss.includes("max-width: 1440px;"), "HTML+CSS should cap inner 1440px container with max-width: 1440px");
+  assert.ok(htmlCss.includes("max-width: 320px;"), "HTML+CSS should cap 320px input with max-width: 320px");
+  assert.ok(htmlCss.includes("width: 24px;"), "HTML+CSS should keep 24px icon fixed");
+
+  const twHtml = C.nodeToTailwindHtml(fluidDoc.nodes["desktop-root"], fluidDoc);
+  assert.ok(!twHtml.includes("w-[1920px]"), "Tailwind should not hardcode w-[1920px] on root frame");
+  assert.ok(twHtml.includes("w-full"), "Tailwind should emit w-full on wide root/containers");
+  assert.ok(twHtml.includes("max-w-[1440px]"), "Tailwind should emit max-w-[1440px] on 1440px container");
+  assert.ok(twHtml.includes("max-w-[320px]"), "Tailwind should emit max-w-[320px] on 320px input");
+  assert.ok(twHtml.includes("w-[24px]"), "Tailwind should keep 24px icon fixed at w-[24px]");
+
+  const jsx = C.nodeToReactJsx(fluidDoc.nodes["desktop-root"], fluidDoc);
+  assert.ok(!jsx.includes("w-[1920px]"), "Next.js/React JSX should not hardcode w-[1920px] on root frame");
+  assert.ok(jsx.includes("max-w-[1440px]"), "Next.js/React JSX should emit max-w-[1440px]");
+});
+
 console.log(`\n${passed} codegen checks passed`);
