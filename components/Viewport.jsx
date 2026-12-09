@@ -7313,6 +7313,120 @@ export default function Viewport() {
           const n = st.doc.nodes[id];
           if (n) st.patchNode(id, { locked: !n.locked });
         }}
+        onToggleShowcase={async (id) => {
+          const st = useEditorStore.getState();
+          const node = st.doc.nodes[id];
+          if (!node || node.type !== "frame") return;
+          const activeFileId = st.fileId || st.doc?.id || "default";
+          const currentlyShowcased = Boolean(node.isShowcased || node.showcaseId);
+
+          if (currentlyShowcased) {
+            try {
+              const qs = node.showcaseId
+                ? `id=${encodeURIComponent(node.showcaseId)}`
+                : `fileId=${encodeURIComponent(activeFileId)}&nodeId=${encodeURIComponent(id)}`;
+              const res = await fetch(`/api/showcase?${qs}`, { method: "DELETE" });
+              if (res.status === 401) {
+                st.showToast({ message: "Sign in with Google to manage Showcase components." });
+                return;
+              }
+              if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                st.showToast({ message: err?.error || "Failed to remove from Showcase" });
+                return;
+              }
+              st.patchNode(id, { isShowcased: false, showcaseId: null });
+              st.showToast({ message: `Removed "${node.name || "Frame"}" from Showcase` });
+            } catch (err) {
+              st.showToast({ message: err?.message || "Failed to remove from Showcase" });
+            }
+            return;
+          }
+
+          st.showToast({ message: `Publishing "${node.name || "Frame"}" to Showcase...` });
+          try {
+            const box = G.absoluteRect(st.doc.nodes, id);
+            const domEl = document.querySelector(`[data-node-id="${id}"]`);
+            const domW = domEl ? Math.round(domEl.offsetWidth || 0) : 0;
+            const domH = domEl ? Math.round(domEl.offsetHeight || 0) : 0;
+            const width = Math.max(
+              1,
+              node.size?.w?.kind === "fit" && domW > 0
+                ? domW
+                : Math.round(box?.w || domW || node.size?.w?.px || 400),
+            );
+            const height = Math.max(
+              1,
+              node.size?.h?.kind === "fit" && domH > 0
+                ? domH
+                : Math.round(box?.h || domH || node.size?.h?.px || 300),
+            );
+
+            const thumbnailUrl = null;
+
+            const subtreeIds = G.subtreeIds(st.doc.nodes, id);
+            const nodesMap = {};
+            const assetsMap = {};
+            const docAssets = st.doc.assets || {};
+            for (const sid of subtreeIds) {
+              const sn = st.doc.nodes[sid];
+              if (!sn) continue;
+              const cloned = JSON.parse(JSON.stringify(sn));
+              if (sid === id) {
+                cloned.parentId = null;
+                cloned.x = 0;
+                cloned.y = 0;
+                cloned.position = { x: 0, y: 0 };
+              }
+              nodesMap[sid] = cloned;
+              const imgAssetId = sn.image?.assetId;
+              const fillAssetId = sn.style?.fill?.assetId;
+              if (imgAssetId && docAssets[imgAssetId]) {
+                assetsMap[imgAssetId] = docAssets[imgAssetId];
+              }
+              if (fillAssetId && docAssets[fillAssetId]) {
+                assetsMap[fillAssetId] = docAssets[fillAssetId];
+              }
+            }
+
+            const res = await fetch("/api/showcase", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                fileId: activeFileId,
+                nodeId: id,
+                name: node.name || "Untitled Frame",
+                thumbnailUrl,
+                payload: {
+                  rootIds: [id],
+                  nodes: nodesMap,
+                  assets: assetsMap,
+                  tokens: st.doc.tokens || {},
+                },
+                width,
+                height,
+              }),
+            });
+
+            if (res.status === 401) {
+              st.showToast({ message: "Please sign in with Google to publish to Showcase." });
+              return;
+            }
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              st.showToast({ message: err?.error || "Failed to publish to Showcase" });
+              return;
+            }
+            const data = await res.json();
+            st.patchNode(id, {
+              isShowcased: true,
+              showcaseId: data?.item?.id || id,
+            });
+            st.showToast({ message: `Published "${node.name || "Frame"}" to Showcase` });
+          } catch (err) {
+            st.showToast({ message: err?.message || "Failed to publish to Showcase" });
+          }
+        }}
       />
 
       {/* Pasting indicator badge with loading circle spinner at bottom */}

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   name TEXT,
+  avatar_url TEXT,
   plan TEXT NOT NULL DEFAULT 'free',
   whop_membership_id TEXT,
   password_hash TEXT,
@@ -97,3 +98,21 @@ CREATE TABLE IF NOT EXISTS user_ai_settings (
   settings TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS showcase_components (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file_id TEXT,
+  node_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  thumbnail_url TEXT,
+  payload TEXT NOT NULL,
+  width INTEGER NOT NULL DEFAULT 400,
+  height INTEGER NOT NULL DEFAULT 300,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, file_id, node_id)
+);
+
+CREATE INDEX IF NOT EXISTS showcase_components_user_idx
+  ON showcase_components (user_id, updated_at DESC);

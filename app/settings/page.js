@@ -55,6 +55,8 @@ function SettingsContent() {
 
   const [displayNameInput, setDisplayNameInput] = useState(user?.name || "");
   const [savingName, setSavingName] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [avatarImgError, setAvatarImgError] = useState(false);
 
   const [workspaceInput, setWorkspaceInput] = useState(workspaceName);
   const [savingWorkspace, setSavingWorkspace] = useState(false);
@@ -98,6 +100,10 @@ function SettingsContent() {
   }, [user?.name]);
 
   useEffect(() => {
+    setAvatarImgError(false);
+  }, [user?.avatarUrl]);
+
+  useEffect(() => {
     setWorkspaceInput(workspaceName);
   }, [workspaceName]);
 
@@ -133,6 +139,100 @@ function SettingsContent() {
       showToast(err.message || "Could not update display name");
     } finally {
       setSavingName(false);
+    }
+  };
+
+  const handleAvatarFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !isSignedIn || savingAvatar) return;
+    if (!file.type.startsWith("image/")) {
+      showToast("Please select a valid image file");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("Image must be 5 MB or smaller");
+      return;
+    }
+
+    setSavingAvatar(true);
+    try {
+      let nextAvatarUrl = null;
+      try {
+        const form = new FormData();
+        form.append("file", file, file.name || "avatar.png");
+        form.append("id", `avatar-${user?.id || "user"}-${Date.now().toString(36)}`);
+        form.append("projectId", "profile");
+        const up = await fetch("/api/assets", { method: "POST", body: form });
+        if (up.ok) {
+          const upJson = await up.json().catch(() => null);
+          if (upJson?.url) nextAvatarUrl = upJson.url;
+        }
+      } catch {}
+
+      if (!nextAvatarUrl) {
+        // Resize to compact 256x256 PNG/JPEG data URL fallback when R2 is unavailable
+        nextAvatarUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("Could not read image"));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("Invalid image"));
+            img.onload = () => {
+              const maxSide = 256;
+              const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL("image/webp", 0.88));
+            };
+            img.src = String(reader.result || "");
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const res = await fetch("/api/auth/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarUrl: nextAvatarUrl }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Could not update profile picture");
+      }
+      await refresh();
+      showToast("Profile picture updated");
+    } catch (err) {
+      showToast(err.message || "Could not update profile picture");
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!isSignedIn || savingAvatar || !user?.avatarUrl) return;
+    setSavingAvatar(true);
+    try {
+      const res = await fetch("/api/auth/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarUrl: null }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Could not remove profile picture");
+      }
+      await refresh();
+      showToast("Profile picture removed");
+    } catch (err) {
+      showToast(err.message || "Could not remove profile picture");
+    } finally {
+      setSavingAvatar(false);
     }
   };
 
@@ -230,9 +330,18 @@ function SettingsContent() {
         <section className="rounded-xl border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E4E7] dark:border-[#27272A] px-6 py-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-sm font-semibold text-[#047857] dark:text-[#34D399]">
-                {isSignedIn ? avatarInitial : <User size={16} />}
-              </div>
+              {isSignedIn && user?.avatarUrl && !avatarImgError ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name || "Profile"}
+                  onError={() => setAvatarImgError(true)}
+                  className="h-10 w-10 shrink-0 rounded-full object-cover border border-[#E4E4E7] dark:border-[#27272A]"
+                />
+              ) : (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-sm font-semibold text-[#047857] dark:text-[#34D399]">
+                  {isSignedIn ? avatarInitial : <User size={16} />}
+                </div>
+              )}
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="truncate text-[15px] font-medium text-[#171717] dark:text-[#EDEDED]">
@@ -274,6 +383,55 @@ function SettingsContent() {
           </div>
 
           <div className="divide-y divide-[#E4E4E7] dark:divide-[#27272A] bg-white dark:bg-[#141415]">
+            {isSignedIn && (
+              <div className="grid grid-cols-1 gap-4 px-6 py-5 sm:grid-cols-12 sm:items-center">
+                <div className="sm:col-span-5">
+                  <span className="block text-[13px] font-medium text-[#171717] dark:text-[#EDEDED]">
+                    Profile picture
+                  </span>
+                  <p className="mt-0.5 text-xs text-[#737373] dark:text-[#85858B]">
+                    Shown on your public Showcase profile and collaborations.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 sm:col-span-7">
+                  {user?.avatarUrl && !avatarImgError ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.name || "Profile"}
+                      onError={() => setAvatarImgError(true)}
+                      className="h-11 w-11 shrink-0 rounded-full object-cover border border-[#E4E4E7] dark:border-[#27272A]"
+                    />
+                  ) : (
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-sm font-semibold text-[#047857] dark:text-[#34D399]">
+                      {avatarInitial}
+                    </div>
+                  )}
+                  <label
+                    className={`inline-flex h-9 items-center gap-2 rounded-lg border border-[#E4E4E7] dark:border-[#27272A] bg-[#FAFAFA] dark:bg-[#19191B] px-3.5 text-[13px] font-medium text-[#171717] dark:text-[#EDEDED] hover:bg-[#F4F4F5] dark:hover:bg-[#232325] cursor-pointer ${savingAvatar ? "opacity-50 pointer-events-none" : ""} ${TRANSITION_CLS}`}
+                  >
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                      onChange={handleAvatarFileChange}
+                      disabled={savingAvatar}
+                      className="sr-only"
+                    />
+                    <span>{savingAvatar ? "Uploading..." : "Upload photo"}</span>
+                  </label>
+                  {user?.avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveAvatar}
+                      disabled={savingAvatar}
+                      className={`h-9 rounded-lg px-3 text-[13px] font-medium text-[#737373] dark:text-[#85858B] hover:text-[#DC2626] dark:hover:text-[#F87171] disabled:opacity-40 ${TRANSITION_CLS}`}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {isSignedIn && (
               <form
                 onSubmit={handleSaveDisplayName}

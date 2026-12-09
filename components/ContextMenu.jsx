@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useEditorStore } from "../lib/store";
 import * as G from "../lib/geometry";
 
@@ -39,6 +39,7 @@ export function ContextMenu({
   onMoveDown,
   onToggleVisibility,
   onToggleLock,
+  onToggleShowcase,
   onCollapseAll,
   onDelete,
 }) {
@@ -962,6 +963,31 @@ export function ContextMenu({
               Shift + F
             </span>
           </button>
+
+          {targetNode?.type === "frame" && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) =>
+                handleAction(() => onToggleShowcase && onToggleShowcase(targetId), e)
+              }
+              className="flex items-center justify-between px-2.5 py-0.5 h-[23px] rounded-[5px] text-left transition-colors hover:bg-[#F4F4F5] dark:hover:bg-[#2C2C2E] cursor-pointer text-[#222222] dark:text-[#EDEDED]"
+            >
+              <span className="flex items-center gap-1.5">
+                {Boolean(targetNode?.isShowcased || targetNode?.showcaseId) ? (
+                  <Check className="w-3.5 h-3.5 text-[#146EE6]" strokeWidth={2.4} />
+                ) : (
+                  <span className="w-3.5 h-3.5 inline-block" />
+                )}
+                <span>Showcase</span>
+              </span>
+              {Boolean(targetNode?.isShowcased || targetNode?.showcaseId) && (
+                <span className="text-[10px] font-medium text-[#146EE6]">
+                  Public
+                </span>
+              )}
+            </button>
+          )}
 
           {isFlex ? (
             <button

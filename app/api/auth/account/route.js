@@ -24,16 +24,66 @@ export async function PATCH(request) {
     }
 
     const body = await request.json().catch(() => null);
-    const nextName = String(body?.name ?? "").trim().slice(0, 80);
-    if (!nextName) {
+    const hasName = Object.prototype.hasOwnProperty.call(body || {}, "name");
+    const hasAvatar = Object.prototype.hasOwnProperty.call(body || {}, "avatarUrl");
+
+    let nextName = user.name;
+    if (hasName) {
+      const trimmedName = String(body?.name ?? "").trim().slice(0, 80);
+      if (!trimmedName) {
+        return NextResponse.json(
+          { error: "Display name cannot be empty" },
+          { status: 400 },
+        );
+      }
+      nextName = trimmedName;
+    }
+
+    let nextAvatarUrl = user.avatarUrl ?? null;
+    if (hasAvatar) {
+      const rawAvatar = body?.avatarUrl == null ? "" : String(body.avatarUrl).trim();
+      if (!rawAvatar) {
+        nextAvatarUrl = null;
+      } else if (
+        rawAvatar.startsWith("https://") ||
+        rawAvatar.startsWith("http://") ||
+        rawAvatar.startsWith("/") ||
+        rawAvatar.startsWith("data:image/")
+      ) {
+        if (rawAvatar.length > 600_000) {
+          return NextResponse.json(
+            { error: "Profile image is too large" },
+            { status: 400 },
+          );
+        }
+        nextAvatarUrl = rawAvatar;
+      } else {
+        return NextResponse.json(
+          { error: "Invalid profile image URL" },
+          { status: 400 },
+        );
+      }
+    }
+
+    if (!hasName && !hasAvatar) {
       return NextResponse.json(
-        { error: "Display name cannot be empty" },
+        { error: "No profile fields provided" },
         { status: 400 },
       );
     }
 
-    await d1Query("UPDATE users SET name = ? WHERE id = ?", [nextName, user.id]);
-    return NextResponse.json({ user: { ...user, name: nextName } });
+    try {
+      await d1Query("ALTER TABLE users ADD COLUMN avatar_url TEXT", []);
+    } catch {}
+
+    await d1Query("UPDATE users SET name = ?, avatar_url = ? WHERE id = ?", [
+      nextName,
+      nextAvatarUrl,
+      user.id,
+    ]);
+    return NextResponse.json({
+      user: { ...user, name: nextName, avatarUrl: nextAvatarUrl },
+    });
   } catch (err) {
     console.error("anchor: account update failed", err);
     return NextResponse.json(

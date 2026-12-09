@@ -82,24 +82,36 @@ export async function GET(request) {
 
     const email = normalizeEmail(profile.email);
     const fullName = String(profile.name || "").trim() || null;
+    const avatarUrl = typeof profile.picture === "string" && profile.picture.trim() ? profile.picture.trim() : null;
+
+    try {
+      await d1Query("ALTER TABLE users ADD COLUMN avatar_url TEXT");
+    } catch {
+      // Column already exists
+    }
 
     let user = await d1First(
-      "SELECT id, email, name FROM users WHERE email = ? LIMIT 1",
+      "SELECT id, email, name, avatar_url FROM users WHERE email = ? LIMIT 1",
       [email],
     );
     if (!user) {
       const userId = crypto.randomUUID();
       await d1Query(
-        "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, NULL, ?)",
-        [userId, email, fullName, new Date().toISOString()],
+        "INSERT INTO users (id, email, name, avatar_url, password_hash, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
+        [userId, email, fullName, avatarUrl, new Date().toISOString()],
       );
-      user = { id: userId, email, name: fullName };
-    } else if (!user.name && fullName) {
-      await d1Query("UPDATE users SET name = ? WHERE id = ?", [
-        fullName,
-        user.id,
-      ]);
-      user = { ...user, name: fullName };
+      user = { id: userId, email, name: fullName, avatar_url: avatarUrl };
+    } else {
+      const nextName = user.name || fullName;
+      const nextAvatar = avatarUrl || user.avatar_url || null;
+      if (nextName !== user.name || nextAvatar !== user.avatar_url) {
+        await d1Query("UPDATE users SET name = ?, avatar_url = ? WHERE id = ?", [
+          nextName,
+          nextAvatar,
+          user.id,
+        ]);
+        user = { ...user, name: nextName, avatar_url: nextAvatar };
+      }
     }
 
     const { rawToken, expiresAt } = await createSession(user.id);

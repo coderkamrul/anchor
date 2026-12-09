@@ -114,6 +114,7 @@ export function MarketingHeader() {
   }, []);
 
   const navItems = [
+    { href: "/showcase", label: "showcase" },
     { href: "/pricing", label: "pricing" },
     { href: "/roadmap", label: "roadmap" },
     { href: "/docs", label: "docs" },

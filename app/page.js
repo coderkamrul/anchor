@@ -16,6 +16,7 @@ import {
   MarketingHeader,
   VertexHandles,
 } from "@/components/marketing/MarketingChrome";
+import { LatestShowcaseCards } from "@/components/ShowcaseGallery";
 import HeroStudioWindow from "@/components/marketing/HeroStudioWindow";
 import {
   ContinuousLoopStage,
@@ -387,6 +388,44 @@ export default function HomePage() {
                     >
                       view roadmap <span aria-hidden="true">&rarr;</span>
                     </Link>
+                  </div>
+                </div>
+              </div>
+
+              {/* CELL 7B: Community Showcase Highlight */}
+              <div className="relative md:col-span-2 border-r border-b border-[#D7D7D6] dark:border-[#222222] bg-[#FCFCF9] dark:bg-[#000000] p-8 sm:p-10 lg:p-14">
+                <VertexHandles />
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                  <div className="lg:col-span-5 flex flex-col items-start gap-4">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D7D7D6] dark:border-[#2A2A2E] bg-[#EFEFE4]/70 dark:bg-[#141418] px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[#2D6FCD] dark:text-[#81ADEC]">
+                      Community Showcase
+                    </span>
+                    <h2 className="text-[28px] sm:text-[34px] leading-[1.15] tracking-[-0.025em] font-medium text-[#010101] dark:text-[#EFEFE4]">
+                      Publish live frames straight to the Showcase
+                    </h2>
+                    <p className="text-[15px] leading-[24px] text-[#5B5B5B] dark:text-[#909090]">
+                      Right-click any Frame on your canvas and toggle Showcase to share
+                      live, inspectable components in the public gallery and build your
+                      creator profile automatically.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-5">
+                      <Link
+                        href="/showcase"
+                        className="inline-flex items-center justify-center rounded-[4px] bg-[#010101] px-4 py-2 text-[14px] font-medium text-[#FCFCF9] transition-[background-color,transform] duration-150 hover:bg-[#181818] active:scale-[0.97] dark:bg-[#EFEFE4] dark:text-[#181818] dark:hover:bg-[#FCFCF9]"
+                      >
+                        explore showcase &rarr;
+                      </Link>
+                      <Link
+                        href="/dashboard"
+                        className="text-[14px] text-[#010101]/75 hover:text-[#010101] dark:text-[#EFEFE4]/75 dark:hover:text-[#EFEFE4] transition-colors"
+                      >
+                        publish a frame
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-7">
+                    <LatestShowcaseCards />
                   </div>
                 </div>
               </div>
