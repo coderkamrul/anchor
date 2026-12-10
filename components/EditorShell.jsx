@@ -3879,14 +3879,21 @@ export default function EditorShell({ fileId }) {
     setLoaded(false);
     setAccessError(null);
     (async () => {
-      if (!configured || status === "signed-in") {
+      if (!configured) {
         await ensureSeeded();
         if (cancelled) return;
       }
 
       const store = useEditorStore.getState();
-      const result = await loadFileWithAccess(fileId);
+      let result = await loadFileWithAccess(fileId);
       if (cancelled) return;
+
+      if (result.status === "not_found" && configured && status === "signed-in") {
+        await ensureSeeded();
+        if (cancelled) return;
+        result = await loadFileWithAccess(fileId);
+        if (cancelled) return;
+      }
 
       const currentUrl =
         typeof window !== "undefined"
@@ -3915,7 +3922,7 @@ export default function EditorShell({ fileId }) {
         // M7: the file's version history loads alongside the doc (it
         // lives beside the doc in both backends, never inside it).
         store.setVersions(
-          Array.isArray(result.versions) && result.versions.length > 0
+          Array.isArray(result.versions)
             ? result.versions
             : await loadVersions(fileId),
         );
