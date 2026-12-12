@@ -3150,6 +3150,49 @@ export default function LayoutSection({
                 )}
               </div>
 
+          {/* ------------------------------------------------ Flex Item (Grow / Shrink) */}
+          {inFlowFlexChild && (
+            <div className="flex flex-col gap-1.5 mt-1 pt-2 border-t border-[var(--line)]">
+              <span className="text-[11px] font-medium text-[var(--text-2)]">Flex item</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { key: "flexGrow", label: "Grow" },
+                  { key: "flexShrink", label: "Shrink" },
+                ].map((item) => {
+                  const val = node?.[item.key];
+                  return (
+                    <label
+                      key={item.key}
+                      className="flex h-[var(--row-field-h)] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px]"
+                      title={`CSS ${item.key === "flexGrow" ? "flex-grow" : "flex-shrink"} (leave blank for auto)`}
+                    >
+                      <span className="text-[var(--text-2)] font-medium">{item.label}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={val === undefined || val === null ? "" : String(val)}
+                        placeholder="auto"
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          if (raw === "") {
+                            patchNode(node.id, { [item.key]: undefined });
+                          } else {
+                            const num = Number(raw);
+                            if (Number.isFinite(num) && num >= 0) {
+                              patchNode(node.id, { [item.key]: num });
+                            }
+                          }
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="w-full min-w-0 bg-transparent text-right text-xs font-medium text-[var(--text-1)] placeholder:text-[var(--text-2)]/50 outline-none"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* ------------------------------------------------ Position & Checkboxes */}
           <div className="flex flex-col gap-2 mt-1 pt-2 border-t border-[var(--line)]">
             {/* Position mode picker (Relative / Absolute / Fixed / Sticky — available for every node) */}
