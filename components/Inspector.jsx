@@ -1913,14 +1913,14 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
     (node.style?.fill?.kind === "image" ? node.style.fill : null);
 
   const currentUrl =
-    (node.image?.assetId && resolveInspectorAssetUrl(assets?.[node.image.assetId])) ||
-    node.image?.url ||
-    node.src ||
     (imageFill?.assetId && resolveInspectorAssetUrl(assets?.[imageFill.assetId])) ||
     imageFill?.url ||
     imageFill?.src ||
+    (node.image?.assetId && resolveInspectorAssetUrl(assets?.[node.image.assetId])) ||
+    node.image?.url ||
+    node.src ||
     undefined;
-  const currentFit = node.image?.fit || imageFill?.fit || node.style?.fill?.fit || "cover";
+  const currentFit = imageFill?.fit || node.image?.fit || node.style?.fill?.fit || "cover";
   const isRemoteUrl = typeof currentUrl === "string" && /^https?:\/\//i.test(currentUrl);
 
   useEffect(() => {
@@ -10112,7 +10112,7 @@ export default function Inspector() {
       {/* ------------------------------------------------ Fill */}
       {/* Shader nodes paint themselves (M5) — a CSS fill would be
           invisible underneath the WebGL canvas, so the section hides. */}
-      {node.type !== "shader" && (
+      {node.type !== "shader" && node.type !== "image" && (
         <FillSection node={node} tokens={tokens} patchStyle={patchStyle} patchNode={patchNode} />
       )}
 
