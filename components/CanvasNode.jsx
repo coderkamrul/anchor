@@ -2506,34 +2506,85 @@ function applySafeTransition(styleObj, transitionCss) {
       const opts = Array.isArray(inp.options) && inp.options.length > 0
         ? inp.options
         : ["Option 1", "Option 2", "Option 3"];
+      const chevronColor = inp.chevronColor || node.text?.color || "#71717A";
+      const leftIconSvg = typeof inp.iconSvg === "string" && inp.iconSvg.trim() ? inp.iconSvg.trim() : null;
       controlEl = (
-        <select
-          name={inp.name || undefined}
-          defaultValue={inp.value || ""}
-          required={Boolean(inp.required)}
-          disabled={Boolean(inp.disabled)}
+        <div
           style={{
-            ...baseTextStyle,
-            ...innerInteraction,
+            position: "relative",
             width: "100%",
             height: "100%",
-            background: "transparent",
-            border: "none",
-            outline: "none",
-            padding: "0 12px",
+            display: "flex",
+            alignItems: "center",
           }}
         >
-          {inp.placeholder ? (
-            <option value="" disabled>
-              {inp.placeholder}
-            </option>
-          ) : null}
-          {opts.map((opt, idx) => (
-            <option key={`${opt}-${idx}`} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
+          {leftIconSvg && (
+            <span
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{ __html: leftIconSvg }}
+              style={{
+                position: "absolute",
+                left: 12,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 15,
+                height: 15,
+                color: chevronColor,
+                opacity: 0.78,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+          <select
+            name={inp.name || undefined}
+            defaultValue={inp.value || ""}
+            required={Boolean(inp.required)}
+            disabled={Boolean(inp.disabled)}
+            style={{
+              ...baseTextStyle,
+              ...innerInteraction,
+              width: "100%",
+              height: "100%",
+              background: "transparent",
+              border: "none",
+              outline: "none",
+              appearance: "none",
+              WebkitAppearance: "none",
+              MozAppearance: "none",
+              padding: leftIconSvg ? "0 36px 0 34px" : "0 36px 0 12px",
+              cursor: isPreviewMode ? "pointer" : "default",
+            }}
+          >
+            {inp.placeholder ? (
+              <option value="" disabled>
+                {inp.placeholder}
+              </option>
+            ) : null}
+            {opts.map((opt, idx) => (
+              <option key={`${opt}-${idx}`} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+          <span
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              right: 12,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: chevronColor,
+              opacity: 0.72,
+              pointerEvents: "none",
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </span>
+        </div>
       );
     } else if (kind === "checkbox") {
       controlEl = (
@@ -2735,28 +2786,80 @@ function applySafeTransition(styleObj, transitionCss) {
         </button>
       );
     } else {
+      const iconColor = inp.chevronColor || node.text?.color || "#71717A";
+      const customIconSvg = typeof inp.iconSvg === "string" && inp.iconSvg.trim() ? inp.iconSvg.trim() : null;
+      const autoSearchIcon = !customIconSvg && kind === "search";
+      const hasLeftIcon = Boolean(customIconSvg || autoSearchIcon);
       controlEl = (
-        <input
-          type={kind}
-          name={inp.name || undefined}
-          placeholder={inp.placeholder ?? "Enter value..."}
-          defaultValue={inp.value ?? ""}
-          min={kind === "number" ? inp.min : undefined}
-          max={kind === "number" ? inp.max : undefined}
-          step={kind === "number" ? inp.step : undefined}
-          required={Boolean(inp.required)}
-          disabled={Boolean(inp.disabled)}
+        <div
           style={{
-            ...baseTextStyle,
-            ...innerInteraction,
+            position: "relative",
             width: "100%",
             height: "100%",
-            background: "transparent",
-            border: "none",
-            outline: "none",
-            padding: "0 12px",
+            display: "flex",
+            alignItems: "center",
           }}
-        />
+        >
+          {customIconSvg && (
+            <span
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{ __html: customIconSvg }}
+              style={{
+                position: "absolute",
+                left: 12,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 15,
+                height: 15,
+                color: iconColor,
+                opacity: 0.78,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+          {autoSearchIcon && (
+            <span
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: 12,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: iconColor,
+                opacity: 0.65,
+                pointerEvents: "none",
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+            </span>
+          )}
+          <input
+            type={kind}
+            name={inp.name || undefined}
+            placeholder={inp.placeholder ?? "Enter value..."}
+            defaultValue={inp.value ?? ""}
+            min={kind === "number" ? inp.min : undefined}
+            max={kind === "number" ? inp.max : undefined}
+            step={kind === "number" ? inp.step : undefined}
+            required={Boolean(inp.required)}
+            disabled={Boolean(inp.disabled)}
+            style={{
+              ...baseTextStyle,
+              ...innerInteraction,
+              width: "100%",
+              height: "100%",
+              background: "transparent",
+              border: "none",
+              outline: "none",
+              padding: hasLeftIcon ? "0 12px 0 34px" : "0 12px",
+            }}
+          />
+        </div>
       );
     }
 
