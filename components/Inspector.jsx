@@ -883,6 +883,7 @@ function FillLayerItem({
   const imgFileRef = useRef(null);
   const [imgError, setImgError] = useState(null);
   const [isUrlPromptOpen, setIsUrlPromptOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [imgDims, setImgDims] = useState(() => ({
     w: fill.width || null,
@@ -1659,34 +1660,101 @@ function FillLayerItem({
                 </div>
               </div>
 
-              {/* Right side: Dropdown for cover / contain / fill / tile */}
-              <div className="relative shrink-0">
-                <select
-                  value={fill.fit ?? "cover"}
-                  onChange={(e) => onUpdate({ ...fill, fit: e.target.value })}
-                  className="h-[var(--row-field-h)] appearance-none rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] pl-2 pr-6 text-xs font-medium text-[var(--text-1)] hover:border-[var(--text-2)] focus:border-[var(--accent)] focus:outline-none cursor-pointer transition-colors"
-                >
-                  <option value="cover">Cover</option>
-                  <option value="contain">Contain</option>
-                  <option value="fill">Fill</option>
-                  <option value="tile">Tile</option>
-                </select>
-                <svg
-                  width="8"
-                  height="6"
-                  viewBox="0 0 8 6"
-                  fill="none"
-                  stroke="currentColor"
-                  className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-2)]"
-                >
-                  <path d="M0.75 1.5L4 4.75L7.25 1.5" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+              {/* Right side: Preview eye + Dropdown for cover / contain / fill / tile */}
+              <div className="flex items-center gap-1 shrink-0">
+                {imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewOpen(true)}
+                    title="Preview image"
+                    aria-label="Preview image"
+                    className="h-[var(--row-field-h)] w-[var(--row-field-h)] flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-2)] transition-colors cursor-pointer shrink-0"
+                  >
+                    <Eye size={13} />
+                  </button>
+                )}
+                <div className="relative shrink-0">
+                  <select
+                    value={fill.fit ?? "cover"}
+                    onChange={(e) => onUpdate({ ...fill, fit: e.target.value })}
+                    className="h-[var(--row-field-h)] appearance-none rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] pl-2 pr-6 text-xs font-medium text-[var(--text-1)] hover:border-[var(--text-2)] focus:border-[var(--accent)] focus:outline-none cursor-pointer transition-colors"
+                  >
+                    <option value="cover">Cover</option>
+                    <option value="contain">Contain</option>
+                    <option value="fill">Fill</option>
+                    <option value="tile">Tile</option>
+                  </select>
+                  <svg
+                    width="8"
+                    height="6"
+                    viewBox="0 0 8 6"
+                    fill="none"
+                    stroke="currentColor"
+                    className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-2)]"
+                  >
+                    <path d="M0.75 1.5L4 4.75L7.25 1.5" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
               </div>
             </div>
+            {previewOpen && imageUrl && (
+              <InspectorImagePreviewModal
+                src={imageUrl}
+                alt={fill.fileName || fill.name || "Image preview"}
+                onClose={() => setPreviewOpen(false)}
+              />
+            )}
           </div>
         );
       })()}
     </div>
+  );
+}
+
+function resolveInspectorAssetUrl(asset) {
+  if (!asset) return undefined;
+  return typeof asset === "string" ? asset : asset.dataUrl || asset.url || undefined;
+}
+
+function InspectorImagePreviewModal({ src, alt = "Image preview", onClose }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  if (typeof document === "undefined" || !src) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/85 backdrop-blur-sm p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        aria-label="Close preview"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="fixed top-5 right-5 z-[10001] w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md transition-colors cursor-pointer"
+      >
+        <X size={20} />
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        className="max-w-[92vw] max-h-[88vh] object-contain rounded-lg shadow-2xl select-none"
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>,
+    document.body,
   );
 }
 
@@ -1697,10 +1765,28 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
     h: node.image?.height || null,
   }));
   const [isUrlPromptOpen, setIsUrlPromptOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
 
-  const currentUrl = (node.image?.assetId && assets?.[node.image.assetId]) || node.image?.url || node.src || undefined;
-  const currentFit = node.image?.fit || node.style?.fill?.fit || "cover";
+  const imageFill =
+    (Array.isArray(node.style?.fills)
+      ? node.style.fills.find((f) => f && f.kind === "image" && f.visible !== false)
+      : null) ||
+    (Array.isArray(node.style?.fills)
+      ? node.style.fills.find((f) => f && f.kind === "image")
+      : null) ||
+    (node.style?.fill?.kind === "image" ? node.style.fill : null);
+
+  const currentUrl =
+    (node.image?.assetId && resolveInspectorAssetUrl(assets?.[node.image.assetId])) ||
+    node.image?.url ||
+    node.src ||
+    (imageFill?.assetId && resolveInspectorAssetUrl(assets?.[imageFill.assetId])) ||
+    imageFill?.url ||
+    imageFill?.src ||
+    undefined;
+  const currentFit = node.image?.fit || imageFill?.fit || node.style?.fill?.fit || "cover";
+  const isRemoteUrl = typeof currentUrl === "string" && /^https?:\/\//i.test(currentUrl);
 
   useEffect(() => {
     if (currentUrl) {
@@ -1826,7 +1912,15 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setIsUrlPromptOpen((v) => !v)}
+            onClick={() => {
+              setIsUrlPromptOpen((v) => {
+                const next = !v;
+                if (next && !urlInput && currentUrl && !currentUrl.startsWith("data:")) {
+                  setUrlInput(currentUrl);
+                }
+                return next;
+              });
+            }}
             className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
             title="Paste image URL"
           >
@@ -1896,41 +1990,78 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
             <span className="text-xs font-normal text-[var(--text-1)] truncate leading-tight hover:text-[var(--accent)] transition-colors">
               {node.name && node.name !== "Image"
                 ? node.name
-                : (currentUrl ? currentUrl.split("/").pop().split("?")[0] : "Choose image…")}
+                : (imageFill?.fileName || (currentUrl ? currentUrl.split("/").pop().split("?")[0] : "Choose image…"))}
             </span>
-            <span className="text-[11px] font-normal text-[#4f80ff] leading-tight mt-0.5">
-              {imgDims.w && imgDims.h
-                ? `${imgDims.w}×${imgDims.h}`
-                : currentUrl
-                ? "Image loaded"
-                : "Upload image"}
-            </span>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="text-[11px] font-normal text-[#4f80ff] leading-tight">
+                {imgDims.w && imgDims.h
+                  ? `${imgDims.w}×${imgDims.h}`
+                  : currentUrl
+                  ? "Image loaded"
+                  : "Upload image"}
+              </span>
+              {isRemoteUrl && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setUrlInput(currentUrl);
+                    setIsUrlPromptOpen(true);
+                  }}
+                  className="text-[10px] text-[var(--text-2)] hover:text-[var(--text-1)] underline decoration-dotted transition-colors cursor-pointer"
+                  title="Edit image URL"
+                >
+                  URL
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Fit mode selector */}
-        <div className="relative shrink-0">
-          <select
-            value={currentFit}
-            onChange={(e) => handleFitChange(e.target.value)}
-            className="h-[var(--row-field-h)] appearance-none rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] pl-2.5 pr-6 text-xs font-medium text-[var(--text-1)] hover:border-[var(--text-2)] focus:border-[var(--accent)] focus:outline-none cursor-pointer transition-colors"
-          >
-            <option value="cover">Cover</option>
-            <option value="contain">Contain</option>
-            <option value="fill">Fill</option>
-          </select>
-          <svg
-            width="8"
-            height="6"
-            viewBox="0 0 8 6"
-            fill="none"
-            stroke="currentColor"
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-2)]"
-          >
-            <path d="M0.75 1.5L4 4.75L7.25 1.5" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+        {/* Preview eye + Fit mode selector */}
+        <div className="flex items-center gap-1 shrink-0">
+          {currentUrl && (
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              title="Preview image"
+              aria-label="Preview image"
+              className="h-[var(--row-field-h)] w-[var(--row-field-h)] flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-2)] transition-colors cursor-pointer shrink-0"
+            >
+              <Eye size={13} />
+            </button>
+          )}
+          <div className="relative shrink-0">
+            <select
+              value={currentFit}
+              onChange={(e) => handleFitChange(e.target.value)}
+              className="h-[var(--row-field-h)] appearance-none rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] pl-2.5 pr-6 text-xs font-medium text-[var(--text-1)] hover:border-[var(--text-2)] focus:border-[var(--accent)] focus:outline-none cursor-pointer transition-colors"
+            >
+              <option value="cover">Cover</option>
+              <option value="contain">Contain</option>
+              <option value="fill">Fill</option>
+            </select>
+            <svg
+              width="8"
+              height="6"
+              viewBox="0 0 8 6"
+              fill="none"
+              stroke="currentColor"
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-2)]"
+            >
+              <path d="M0.75 1.5L4 4.75L7.25 1.5" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
         </div>
       </div>
+
+      {previewOpen && currentUrl && (
+        <InspectorImagePreviewModal
+          src={currentUrl}
+          alt={node.name || "Image preview"}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </div>
   );
 }
