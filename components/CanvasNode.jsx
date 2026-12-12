@@ -39,6 +39,8 @@ import {
   resolvePaint,
   resolvePaintColor,
   buildPatternFillCss,
+  buildImageOverlayCss,
+  buildImageMaskCss,
 } from "@/lib/model";
 import { anchorsToD, pathBounds } from "@/lib/path";
 import ShaderNode from "./ShaderNode";
@@ -2753,7 +2755,17 @@ function applySafeTransition(styleObj, transitionCss) {
         </div>
       );
     } else {
+      const maskCss = buildImageMaskCss(node.image?.mask);
+      const overlayCss = buildImageOverlayCss(node.image?.overlay);
+      const hasMaskCrop = Boolean(maskCss);
+      const maskPos = hasMaskCrop
+        ? `${node.image.mask.posX ?? 50}% ${node.image.mask.posY ?? 50}%`
+        : null;
+      const maskScale = hasMaskCrop && Number(node.image.mask.scale ?? 100) > 100
+        ? `${Number(node.image.mask.scale)}% auto`
+        : null;
       const rawObjPos =
+        maskPos ||
         node.rawStyle?.["object-position"] ||
         node.rawStyle?.objectPosition ||
         node.style?.customCss?.["object-position"]?.value ||
@@ -2766,15 +2778,30 @@ function applySafeTransition(styleObj, transitionCss) {
           style={{
             ...common,
             ...(node.mediaLoading && !common.position ? { position: "relative" } : {}),
+            ...(overlayCss ? { position: common.position || "relative" } : {}),
             backgroundImage: url ? `url("${url}")` : undefined,
-            backgroundSize: fitCss(fit),
+            backgroundSize: maskScale || fitCss(fit),
             backgroundPosition: rawObjPos,
             backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat",
             ...fillProps(node, tokens, assets),
             ...getRawStyleProps(node, isPreviewMode),
-            ...(rawObjPos && rawObjPos !== "center" ? { backgroundPosition: rawObjPos } : {}),
+            ...(maskPos ? { backgroundPosition: maskPos } : (rawObjPos && rawObjPos !== "center" ? { backgroundPosition: rawObjPos } : {})),
+            ...(maskScale ? { backgroundSize: maskScale } : {}),
+            ...(maskCss || {}),
           }}
         >
+          {overlayCss && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundImage: overlayCss,
+                pointerEvents: "none",
+                borderRadius: "inherit",
+              }}
+            />
+          )}
           {node.mediaLoading && (
             <div
               className="anchor-media-shimmer"

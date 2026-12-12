@@ -2190,6 +2190,249 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
         </div>
       </div>
 
+      {/* ------------------------------------------------ Image Overlay (Solid / Gradient) */}
+      {(() => {
+        const ov = node.image?.overlay || {};
+        const ovMode = !ov.enabled ? "off" : ov.kind === "gradient" ? "gradient" : "solid";
+        const patchOverlay = (partial) => {
+          patchNode(node.id, {
+            image: {
+              ...(node.image || {}),
+              overlay: { ...ov, ...partial },
+            },
+          });
+        };
+        const ovOpacityPct = Math.round((ov.opacity != null ? Number(ov.opacity) : 0.4) * 100);
+        return (
+          <div className="mt-3 pt-2.5 border-t border-[var(--line)]/60 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--text-2)]">Overlay</span>
+              <div className="grid grid-cols-3 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
+                {[
+                  { id: "off", label: "Off" },
+                  { id: "solid", label: "Color" },
+                  { id: "gradient", label: "Gradient" },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      m.id === "off"
+                        ? patchOverlay({ enabled: false })
+                        : patchOverlay({
+                            enabled: true,
+                            kind: m.id,
+                            opacity: ov.opacity ?? 0.4,
+                            color: ov.color || "#000000",
+                            from: ov.from || "#000000",
+                            to: ov.to || "transparent",
+                            angle: ov.angle ?? 180,
+                          })
+                    }
+                    className={`rounded-[calc(var(--radius-sm)-2px)] px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                      ovMode === m.id
+                        ? "bg-[var(--accent)] text-white"
+                        : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {ovMode === "solid" && (
+              <InputColorRow
+                label="Color"
+                value={ov.color || "#000000"}
+                defaultValue="#000000"
+                tokens={tokens}
+                onChange={(c) => patchOverlay({ enabled: true, kind: "solid", color: c })}
+              />
+            )}
+            {ovMode === "gradient" && (
+              <div className="flex flex-col gap-1.5">
+                <InputColorRow
+                  label="From"
+                  value={ov.from || "#000000"}
+                  defaultValue="#000000"
+                  tokens={tokens}
+                  onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", from: c })}
+                />
+                <InputColorRow
+                  label="To"
+                  value={ov.to || "transparent"}
+                  defaultValue="#000000"
+                  tokens={tokens}
+                  onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", to: c })}
+                />
+                <div className="flex items-center gap-2">
+                  <span className="w-12 text-[11px] text-[var(--text-2)]">Angle</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    value={Number(ov.angle ?? 180)}
+                    onChange={(e) => patchOverlay({ angle: Number(e.target.value) })}
+                    className="flex-1 accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(ov.angle ?? 180)}°</span>
+                </div>
+              </div>
+            )}
+            {ovMode !== "off" && (
+              <div className="flex items-center gap-2">
+                <span className="w-12 text-[11px] text-[var(--text-2)]">Opacity</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={ovOpacityPct}
+                  onChange={(e) => patchOverlay({ opacity: Number(e.target.value) / 100 })}
+                  className="flex-1 accent-[var(--accent)] cursor-pointer"
+                />
+                <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{ovOpacityPct}%</span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ------------------------------------------------ Image SVG Mask */}
+      {(() => {
+        const mask = node.image?.mask || {};
+        const hasMask = Boolean(mask.enabled && mask.svgMarkup);
+        const patchMask = (partial) => {
+          patchNode(node.id, {
+            image: {
+              ...(node.image || {}),
+              mask: { ...mask, ...partial },
+            },
+          });
+        };
+        const openMaskSvgPicker = () => {
+          window.dispatchEvent(
+            new CustomEvent("canvastool:open-add-svg-modal", {
+              detail: {
+                onSelect: (svgMarkup) => {
+                  patchMask({
+                    enabled: true,
+                    svgMarkup,
+                    fit: mask.fit || "contain",
+                    posX: mask.posX ?? 50,
+                    posY: mask.posY ?? 50,
+                    scale: mask.scale ?? 100,
+                  });
+                },
+              },
+            }),
+          );
+        };
+        return (
+          <div className="mt-3 pt-2.5 border-t border-[var(--line)]/60 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--text-2)]">SVG Mask</span>
+              {hasMask && (
+                <button
+                  type="button"
+                  onClick={() => patchMask({ enabled: false, svgMarkup: "" })}
+                  className="text-[10.5px] text-[var(--text-2)] hover:text-red-500 transition-colors cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={openMaskSvgPicker}
+              className="flex w-full items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-1.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+              title="Pick an SVG shape to mask this image"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] overflow-hidden p-1">
+                {hasMask ? (
+                  <div
+                    className="h-full w-full flex items-center justify-center [&>svg]:h-full [&>svg]:w-full"
+                    dangerouslySetInnerHTML={{ __html: mask.svgMarkup }}
+                  />
+                ) : (
+                  <span className="text-[10px] font-medium text-[var(--text-2)]">SVG</span>
+                )}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[11.5px] font-medium text-[var(--text-1)] truncate">
+                  {hasMask ? "Change mask SVG" : "Add SVG mask…"}
+                </span>
+                <span className="text-[10px] text-[var(--text-2)] truncate">
+                  Click to open SVG library
+                </span>
+              </div>
+            </button>
+            {hasMask && (
+              <div className="flex flex-col gap-1.5 pt-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--text-2)]">Mask fit</span>
+                  <div className="grid grid-cols-3 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
+                    {[
+                      { id: "contain", label: "Contain" },
+                      { id: "cover", label: "Cover" },
+                      { id: "stretch", label: "Stretch" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => patchMask({ fit: opt.id })}
+                        className={`rounded-[calc(var(--radius-sm)-2px)] px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          (mask.fit || "contain") === opt.id
+                            ? "bg-[var(--accent)] text-white"
+                            : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-12 text-[11px] text-[var(--text-2)]">Image X</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Number(mask.posX ?? 50)}
+                    onChange={(e) => patchMask({ posX: Number(e.target.value) })}
+                    className="flex-1 accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.posX ?? 50)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-12 text-[11px] text-[var(--text-2)]">Image Y</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Number(mask.posY ?? 50)}
+                    onChange={(e) => patchMask({ posY: Number(e.target.value) })}
+                    className="flex-1 accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.posY ?? 50)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-12 text-[11px] text-[var(--text-2)]">Zoom</span>
+                  <input
+                    type="range"
+                    min={100}
+                    max={250}
+                    value={Number(mask.scale ?? 100)}
+                    onChange={(e) => patchMask({ scale: Number(e.target.value) })}
+                    className="flex-1 accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.scale ?? 100)}%</span>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {previewOpen && currentUrl && (
         <InspectorImagePreviewModal
           src={currentUrl}
