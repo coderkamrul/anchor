@@ -2269,10 +2269,27 @@ export default function CanvasNode({
       }
     }
   } else {
-    box.position = "absolute";
+    const posType = node.position?.type || (node.position?.absolute ? "absolute" : "relative");
+    box.position = isPreviewMode && posType === "fixed" ? "fixed" : "absolute";
+    const hasTop = node.position?.top !== undefined && node.position?.top !== null && node.position?.top !== "";
+    const hasRight = node.position?.right !== undefined && node.position?.right !== null && node.position?.right !== "";
+    const hasBottom = node.position?.bottom !== undefined && node.position?.bottom !== null && node.position?.bottom !== "";
+    const hasLeft = node.position?.left !== undefined && node.position?.left !== null && node.position?.left !== "";
+    const fmtPos = (v) =>
+      typeof v === "number"
+        ? `${v}px`
+        : /^-?\d+(\.\d+)?$/.test(String(v).trim())
+        ? `${String(v).trim()}px`
+        : String(v);
+
     const parentNode = node.parentId ? nodes[node.parentId] : null;
     const isAbsoluteConstraint = Boolean(node.parentId && node.position?.absolute && parentNode);
-    if (isAbsoluteConstraint) {
+    if (hasTop || hasRight || hasBottom || hasLeft) {
+      if (hasTop) box.top = fmtPos(node.position.top);
+      if (hasRight) box.right = fmtPos(node.position.right);
+      if (hasBottom) box.bottom = fmtPos(node.position.bottom);
+      if (hasLeft) box.left = fmtPos(node.position.left);
+    } else if (isAbsoluteConstraint) {
       const parentW = Number(parentNode.size?.w?.px) || Number(parentNode.w) || 0;
       const parentH = Number(parentNode.size?.h?.px) || Number(parentNode.h) || 0;
       const nodeW = Number(node.size?.w?.px) || Number(node.w) || 100;
@@ -2306,8 +2323,10 @@ export default function CanvasNode({
           box.top = nodePos.y;
         }
       } else {
-        box.left = nodePos.x;
-        box.top = nodePos.y;
+        if (hC === "end") box.right = 0;
+        else box.left = nodePos.x;
+        if (vC === "end") box.bottom = 0;
+        else box.top = nodePos.y;
       }
     } else {
       box.left = nodePos.x;
