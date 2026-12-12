@@ -1273,6 +1273,7 @@ export default function LayoutSection({
           x: currentX,
           y: currentY,
           absolute: true,
+          type: "absolute",
         },
         constraints: node?.constraints ?? {
           horizontal: "start",
@@ -1290,6 +1291,7 @@ export default function LayoutSection({
         position: {
           ...(node.position ?? {}),
           absolute: false,
+          type: "relative",
         },
       });
     }
@@ -3148,33 +3150,119 @@ export default function LayoutSection({
                 )}
               </div>
 
-          {/* ------------------------------------------------ Checkboxes */}
-          <div className="flex flex-col gap-1.5 mt-1 pt-1.5 border-t border-[var(--line)]">
-            {/* Absolute position checkbox (available for every element / layer) */}
-            <div
-              onClick={handleToggleAbsolute}
-              className="flex items-center gap-2 py-0.5 text-xs text-[var(--text-1)] cursor-pointer select-none group"
-            >
-              <span
-                role="checkbox"
-                aria-checked={Boolean(node?.position?.absolute)}
-                tabIndex={0}
-                className={`flex h-3.5 w-3.5 items-center justify-center rounded-[var(--radius-xs)] border transition-colors cursor-pointer ${
-                  node?.position?.absolute
-                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                    : "border-[var(--line)] bg-[var(--surface-content)] group-hover:border-[var(--text-2)]"
-                }`}
-              >
-                {node?.position?.absolute && (
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M1.75 5.75L4.51562 8.25L8.75 1.75"></path>
-                  </svg>
-                )}
-              </span>
-              <span className="group-hover:text-[var(--accent)] transition-colors">
-                Absolute position
-              </span>
-            </div>
+          {/* ------------------------------------------------ Position & Checkboxes */}
+          <div className="flex flex-col gap-2 mt-1 pt-2 border-t border-[var(--line)]">
+            {/* Position mode picker (Relative / Absolute / Fixed / Sticky — available for every node) */}
+            {(() => {
+              const curPosType = node?.position?.absolute ? "absolute" : (node?.position?.type || "relative");
+              const setPosType = (nextType) => {
+                if (nextType === "absolute") {
+                  if (curPosType !== "absolute") handleToggleAbsolute();
+                  return;
+                }
+                const nextPos = { ...(node.position ?? {}), type: nextType, absolute: false };
+                const extraPatch = {};
+                if (nextType === "sticky") {
+                  if (nextPos.top === undefined && nextPos.bottom === undefined) nextPos.top = 0;
+                  if (node.zIndex == null) extraPatch.zIndex = 40;
+                } else if (nextType === "fixed") {
+                  if (nextPos.top === undefined && nextPos.bottom === undefined) nextPos.top = 0;
+                  if (nextPos.left === undefined && nextPos.right === undefined) nextPos.left = 0;
+                  if (node.zIndex == null) extraPatch.zIndex = 50;
+                } else {
+                  delete nextPos.top;
+                  delete nextPos.right;
+                  delete nextPos.bottom;
+                  delete nextPos.left;
+                }
+                patchNode(node.id, { position: nextPos, ...extraPatch });
+              };
+              const setOffset = (side, rawVal) => {
+                const trimmed = String(rawVal ?? "").trim();
+                const nextPos = { ...(node.position ?? {}), type: curPosType, absolute: curPosType === "absolute" };
+                if (trimmed === "") {
+                  delete nextPos[side];
+                } else {
+                  const num = Number(trimmed);
+                  nextPos[side] = Number.isFinite(num) ? num : trimmed;
+                }
+                patchNode(node.id, { position: nextPos });
+              };
+              return (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-[var(--text-2)]">Position</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
+                    {[
+                      { id: "relative", label: "Rel" },
+                      { id: "absolute", label: "Abs" },
+                      { id: "sticky", label: "Sticky" },
+                      { id: "fixed", label: "Fixed" },
+                    ].map((opt) => {
+                      const active = curPosType === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPosType(opt.id)}
+                          title={
+                            opt.id === "relative"
+                              ? "Relative (normal flow)"
+                              : opt.id === "absolute"
+                              ? "Absolute (free position inside parent)"
+                              : opt.id === "sticky"
+                              ? "Sticky (sticks on scroll)"
+                              : "Fixed (pinned to viewport)"
+                          }
+                          className={`rounded-[calc(var(--radius-sm)-2px)] py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? "bg-[var(--accent)] text-white shadow-sm"
+                              : "text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-content)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(curPosType === "sticky" || curPosType === "fixed" || curPosType === "absolute") && (
+                    <div className="grid grid-cols-4 gap-1">
+                      {[
+                        { key: "top", label: "T" },
+                        { key: "right", label: "R" },
+                        { key: "bottom", label: "B" },
+                        { key: "left", label: "L" },
+                      ].map((s) => {
+                        const val = node?.position?.[s.key];
+                        return (
+                          <label
+                            key={s.key}
+                            className="flex items-center gap-1 rounded-[var(--radius-xs)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 py-0.5 text-[10px]"
+                            title={`${s.key[0].toUpperCase()}${s.key.slice(1)} offset (px)`}
+                          >
+                            <span className="text-[var(--text-2)] font-medium">{s.label}</span>
+                            <input
+                              type="text"
+                              value={val === undefined || val === null ? "" : String(val)}
+                              placeholder="auto"
+                              onChange={(e) => setOffset(s.key, e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              className="w-full min-w-0 bg-transparent text-right text-[10.5px] text-[var(--text-1)] placeholder:text-[var(--text-2)]/50 outline-none"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {curPosType === "sticky" && (
+                    <p className="text-[10px] leading-snug text-[var(--text-2)]">
+                      Sticks when scrolling in Preview. Avoid <span className="font-medium">Clip content</span> on parent frames.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Clip content checkbox (shown for any frame or flex container, Images 1, 2, and 3) */}
             {(isFrame || isFlex || isGrid || (node?.childIds && node.childIds.length > 0)) && (

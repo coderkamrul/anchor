@@ -376,6 +376,17 @@ export default function Viewport() {
   const [hoveredGapIndex, setHoveredGapIndex] = useState(null);
   const [activeGapVal, setActiveGapVal] = useState(null);
   const [hoveredNodeId, setHoveredNodeId] = useState(null);
+  const activeBreakpoint = useEditorStore((s) => s.activeBreakpoint);
+  const activePhoneWidth = useEditorStore((s) => s.activePhoneWidth);
+  const [, setBpMeasureTick] = useState(0);
+  useEffect(() => {
+    const raf1 = requestAnimationFrame(() => setBpMeasureTick((n) => n + 1));
+    const t = setTimeout(() => setBpMeasureTick((n) => n + 1), 60);
+    return () => {
+      cancelAnimationFrame(raf1);
+      clearTimeout(t);
+    };
+  }, [activeBreakpoint, activePhoneWidth]);
   const [pasting, setPasting] = useState(false);
   const pointerCanvasPosRef = useRef(null);
   const isPointerOverCanvasRef = useRef(false);
@@ -2520,14 +2531,51 @@ export default function Viewport() {
     // Clicking inside the rich text formatting toolbar should never exit text edit mode
     if (e.target?.closest?.("[data-rich-text-toolbar]")) return;
 
-    // Clicking outside currently edited text exits text edit mode
+    // Clicking outside currently edited text commits the live DOM text, then exits edit mode
     if (st.editingTextId && hitId !== st.editingTextId) {
-      const curTextNode = st.doc.nodes[st.editingTextId];
-      if (curTextNode && (!curTextNode.text?.content || !curTextNode.text.content.trim())) {
-        if (typeof st.deleteNodes === "function") {
-          st.deleteNodes([st.editingTextId]);
-        } else if (typeof st.removeNodeTransient === "function") {
-          st.removeNodeTransient(st.editingTextId);
+      const editId = st.editingTextId;
+      const editorEl = typeof document !== "undefined"
+        ? document.querySelector(`[data-text-editor="${editId}"]`)
+        : null;
+      if (editorEl) {
+        let cleanText = "";
+        try {
+          const clone = editorEl.cloneNode(true);
+          clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+          clone.querySelectorAll("div, p").forEach((block) => block.prepend("\n"));
+          cleanText = (clone.textContent ?? "").replace(/\r\n/g, "\n").replace(/^\n/, "").replace(/\n$/, "");
+        } catch {
+          cleanText = (editorEl.innerText ?? "").replace(/\r\n/g, "\n").replace(/\n$/, "");
+        }
+        if (!cleanText.trim()) {
+          if (typeof st.deleteNodes === "function") {
+            st.deleteNodes([editId]);
+          } else if (typeof st.removeNodeTransient === "function") {
+            st.removeNodeTransient(editId);
+          }
+        } else {
+          const rawHtml = editorEl.innerHTML || "";
+          const hasSpans = /<span[^>]*style=/i.test(rawHtml);
+          const curTextNode = st.doc.nodes[editId];
+          if (
+            curTextNode &&
+            (curTextNode.text?.content !== cleanText ||
+              (hasSpans ? curTextNode.text?.html !== rawHtml : Boolean(curTextNode.text?.html)))
+          ) {
+            st.patchNodeText(editId, {
+              content: cleanText,
+              html: hasSpans ? rawHtml : undefined,
+            });
+          }
+        }
+      } else {
+        const curTextNode = st.doc.nodes[editId];
+        if (curTextNode && (!curTextNode.text?.content || !curTextNode.text.content.trim())) {
+          if (typeof st.deleteNodes === "function") {
+            st.deleteNodes([editId]);
+          } else if (typeof st.removeNodeTransient === "function") {
+            st.removeNodeTransient(editId);
+          }
         }
       }
       st.setEditingTextId(null);
@@ -3947,6 +3995,7 @@ export default function Viewport() {
       st.addNode(node, adoptedChildren);
       st.setActiveTool("move");
       if (session.tool === "text") {
+        st.setInspectorStateKey?.("initial");
         st.setSelection([node.id]);
         st.setEditingTextId(node.id);
       }
@@ -4773,10 +4822,41 @@ export default function Viewport() {
           (() => {
             const rootNode = renderDoc.nodes[activeComponent.rootNodeId];
             const rootBox = G.absoluteRect(renderDoc.nodes, activeComponent.rootNodeId);
-            const cellW = Math.max(120, Math.round(rootBox?.w || rootNode?.size?.w?.px || 320));
-            const cellH = Math.max(48, Math.round(rootBox?.h || rootNode?.size?.h?.px || 64));
-            const COL_GAP = 80;
-            const ROW_GAP = 48;
+            const isFluidCompRoot = rootNode?.size?.w?.kind === "fill" || rootNode?.size?.w?.kind === "relative";
+            const fluidFallbackW =
+              (rootNode?.maxWidth != null && Number(rootNode.maxWidth) > 0 ? Number(rootNode.maxWidth) : 0) ||
+              (rootNode?.size?.w?.px > 0 ? rootNode.size.w.px : 0) ||
+              (rootNode?.w > 0 ? rootNode.w : 0) ||
+              (/drawer|mobile/i.test(rootNode?.name || "") ? 340 : 320);
+            let maxCellW = Math.round(
+              isFluidCompRoot
+                ? Math.max(rootBox?.w || 0, fluidFallbackW)
+                : (rootBox?.w || rootNode?.size?.w?.px || 320)
+            );
+            let maxCellH = Math.round(rootBox?.h || rootNode?.size?.h?.px || 64);
+            for (const vr of activeVariations) {
+              for (const sk of ["initial", "hover", "pressed"]) {
+                const rid = vr?.states?.[sk]?.rootNodeId;
+                if (!rid || !renderDoc.nodes[rid]) continue;
+                const rb = G.absoluteRect(renderDoc.nodes, rid);
+                if (rb?.w) maxCellW = Math.max(maxCellW, Math.round(rb.w));
+                if (rb?.h) maxCellH = Math.max(maxCellH, Math.round(rb.h));
+                // Also account for DOM-measured rendered width if node is Fit
+                if (typeof document !== "undefined") {
+                  const domEl = document.querySelector(`[data-node-id="${rid}"]`);
+                  if (domEl) {
+                    const dw = Math.round(domEl.offsetWidth || 0);
+                    const dh = Math.round(domEl.offsetHeight || 0);
+                    if (dw > 0) maxCellW = Math.max(maxCellW, dw);
+                    if (dh > 0) maxCellH = Math.max(maxCellH, dh);
+                  }
+                }
+              }
+            }
+            const cellW = Math.max(120, maxCellW);
+            const cellH = Math.max(48, maxCellH);
+            const COL_GAP = 112;
+            const ROW_GAP = 56;
             const STATE_ROWS = [
               { key: "initial", label: "Initial" },
               { key: "hover", label: "Hover" },

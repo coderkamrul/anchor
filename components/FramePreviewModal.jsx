@@ -4,19 +4,31 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Laptop,
   Maximize2,
   Minimize2,
+  Monitor,
   RotateCcw,
+  Smartphone,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { useEditorStore } from "@/lib/store";
-import CanvasNode, { PreviewModeProvider } from "./CanvasNode";
+import { nodeToHtmlDocument } from "@/lib/codegen";
+import { PHONE_PRESET_GROUPS } from "@/lib/breakpoints";
 
 export default function FramePreviewModal() {
   const previewFrameId = useEditorStore((s) => s.previewFrameId);
   const setPreviewFrameId = useEditorStore((s) => s.setPreviewFrameId);
+  const activeBreakpoint = useEditorStore((s) => s.activeBreakpoint);
+  const setActiveBreakpoint = useEditorStore((s) => s.setActiveBreakpoint);
+  const activePhoneWidth = useEditorStore((s) => s.activePhoneWidth);
+  const setActivePhoneWidth = useEditorStore((s) => s.setActivePhoneWidth);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [phoneGroupId, setPhoneGroupId] = useState("iphone");
+  const [customPreviewW, setCustomPreviewW] = useState(null);
+  const [isDraggingResize, setIsDraggingResize] = useState(false);
   const doc = useEditorStore((s) => s.doc);
   const activePageId = useEditorStore((s) => s.activePageId);
 
@@ -120,12 +132,28 @@ export default function FramePreviewModal() {
     }
   }, [previewFrameId, reloadNonce]);
 
+  const previewHtml = useMemo(() => {
+    if (!previewFrameId || !activeNode || !doc) return "";
+    try {
+      return nodeToHtmlDocument(activeNode, doc);
+    } catch (err) {
+      console.error("Preview HTML generation error:", err);
+      return "";
+    }
+  }, [previewFrameId, activeNode, doc]);
+
   if (!previewFrameId || !activeNode || !doc) return null;
 
-  const frameW = Math.max(
+  const baseFrameW = Math.max(
     120,
     Math.round(Number(activeNode.size?.w?.px ?? activeNode.w ?? 1440)),
   );
+  const frameW =
+    activeBreakpoint === "phone"
+      ? activePhoneWidth
+      : activeBreakpoint === "laptop"
+        ? Math.min(baseFrameW, 1280)
+        : baseFrameW;
   const naturalH = Math.max(
     120,
     Math.round(Number(activeNode.size?.h?.px ?? activeNode.h ?? 900)),
@@ -163,6 +191,32 @@ export default function FramePreviewModal() {
   const previewNodes = {
     ...(doc.nodes || {}),
     [activeNode.id]: previewRoot,
+  };
+
+  const iframeTargetW =
+    activeBreakpoint === "desktop"
+      ? fitMode === "100"
+        ? `${baseFrameW}px`
+        : "100%"
+      : `${customPreviewW ?? (activeBreakpoint === "phone" ? activePhoneWidth : 1280)}px`;
+
+  const startPreviewResize = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = customPreviewW ?? (activeBreakpoint === "phone" ? activePhoneWidth : 1280);
+    setIsDraggingResize(true);
+    const onMove = (ev) => {
+      // Centered iframe grows symmetrically: dragging right edge by dx changes total width by 2*dx.
+      const next = Math.max(320, Math.min(1920, Math.round(startW + (ev.clientX - startX) * 2)));
+      setCustomPreviewW(next);
+    };
+    const onUp = () => {
+      setIsDraggingResize(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   };
 
   const toggleFullscreen = async () => {
@@ -243,8 +297,97 @@ export default function FramePreviewModal() {
           </span>
         </div>
 
-        {/* Center: Scale Controls */}
-        <div className="flex items-center gap-1.5">
+        {/* Center: Breakpoint Switcher + Scale Controls */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex items-center p-0.5 rounded-lg bg-[var(--surface-content)] border border-[var(--line)]">
+            {[
+              { id: "desktop", label: "Desktop", Icon: Monitor },
+              { id: "laptop", label: "Laptop (1280px)", Icon: Laptop },
+              { id: "phone", label: `Phone (${activePhoneWidth}px) — click again for models`, Icon: Smartphone },
+            ].map(({ id, label, Icon }) => {
+              const active = activeBreakpoint === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    if (id === "phone" && activeBreakpoint === "phone") {
+                      setPhoneMenuOpen((v) => !v);
+                    } else {
+                      setPhoneMenuOpen(false);
+                      setCustomPreviewW(null);
+                      setActiveBreakpoint(id);
+                    }
+                  }}
+                  className={`h-6 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                  }`}
+                  title={label}
+                  aria-label={label}
+                >
+                  <Icon size={13} />
+                </button>
+              );
+            })}
+            {phoneMenuOpen && activeBreakpoint === "phone" && (
+              <div className="absolute top-[calc(100%+6px)] left-0 z-50 flex items-start gap-1">
+                <div className="min-w-[156px] p-1 rounded-lg bg-[var(--surface-panel)] border border-[var(--line)] shadow-xl flex flex-col gap-0.5">
+                  {PHONE_PRESET_GROUPS.map((group) => {
+                    const isOpen = phoneGroupId === group.id;
+                    const hasActive = group.items.some((it) => it.width === activePhoneWidth);
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        onMouseEnter={() => setPhoneGroupId(group.id)}
+                        onClick={() => setPhoneGroupId(group.id)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[11.5px] cursor-pointer text-left whitespace-nowrap ${
+                          isOpen ? "bg-[var(--surface-hover)]" : ""
+                        } ${hasActive ? "text-[var(--accent)] font-semibold" : "text-[var(--text-1)]"}`}
+                      >
+                        <span>{group.label}</span>
+                        <span className="opacity-55 text-[10px]">▸</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const activeGroup = PHONE_PRESET_GROUPS.find((g) => g.id === phoneGroupId) || PHONE_PRESET_GROUPS[0];
+                  return (
+                    <div className="min-w-[190px] p-1 rounded-lg bg-[var(--surface-panel)] border border-[var(--line)] shadow-xl flex flex-col gap-0.5">
+                      {activeGroup.items.map((preset) => {
+                        const selected = activePhoneWidth === preset.width;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setActivePhoneWidth(preset.width);
+                              setCustomPreviewW(null);
+                              setPhoneMenuOpen(false);
+                            }}
+                            className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md text-[11.5px] cursor-pointer text-left whitespace-nowrap ${
+                              selected
+                                ? "bg-[var(--accent)] text-white"
+                                : "text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+                            }`}
+                          >
+                            <span>{preset.label}</span>
+                            <span className={`font-mono text-[10.5px] ${selected ? "opacity-90" : "opacity-60"}`}>
+                              {preset.width}px
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center p-0.5 rounded-lg bg-[var(--surface-content)] border border-[var(--line)]">
             <button
               type="button"
@@ -330,41 +473,50 @@ export default function FramePreviewModal() {
         </div>
       </header>
 
-      {/* Scrollable Live Frame Stage */}
+      {/* Live Browser HTML Preview Stage */}
       <div
         ref={stageRef}
-        style={{ background: page?.background || "#18181B" }}
-        className="flex-1 overflow-auto p-0"
+        style={{
+          background: activeBreakpoint === "desktop" ? (page?.background || "#18181B") : "#18181B",
+        }}
+        className="relative flex-1 overflow-auto flex justify-center p-0"
       >
         <div
+          className="relative h-full flex"
           style={{
-            width: Math.round(frameW * scale),
-            height: Math.round(frameH * scale),
-            margin: "0 auto",
-            position: "relative",
+            width: iframeTargetW,
+            maxWidth: "100%",
+            transition: isDraggingResize ? "none" : "width 220ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
         >
-          <div
-            ref={innerRef}
+          <iframe
             key={`${activeNode.id}-${reloadNonce}`}
+            title={activeNode.name || "Live Preview"}
+            srcDoc={previewHtml}
+            sandbox="allow-scripts allow-forms allow-popups allow-same-origin"
             style={{
-              width: frameW,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-              position: "relative",
-              userSelect: "text",
+              width: "100%",
+              height: "100%",
+              border: "none",
+              background: page?.background || "#FFFFFF",
+              display: "block",
+              pointerEvents: isDraggingResize ? "none" : "auto",
             }}
-          >
-            <PreviewModeProvider value={true}>
-              <CanvasNode
-                node={previewRoot}
-                nodes={previewNodes}
-                tokens={doc.tokens ?? []}
-                assets={doc.assets ?? {}}
-                zIndexOverride={1}
-              />
-            </PreviewModeProvider>
-          </div>
+          />
+          {activeBreakpoint !== "desktop" && (
+            <div
+              onMouseDown={startPreviewResize}
+              title="Drag to resize viewport width"
+              className="w-3 shrink-0 h-full cursor-ew-resize flex items-center justify-center bg-[#18181B] hover:bg-[#27272A] border-l border-white/10 select-none group"
+            >
+              <div className="w-1 h-12 rounded-full bg-white/30 group-hover:bg-[#3B82F6] transition-colors" />
+            </div>
+          )}
+          {isDraggingResize && (
+            <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[10002] px-2.5 py-1 rounded-full bg-[#111114] border border-white/15 text-white text-[11px] font-mono shadow-lg pointer-events-none">
+              {iframeTargetW}
+            </div>
+          )}
         </div>
       </div>
     </div>

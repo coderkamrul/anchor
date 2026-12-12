@@ -188,6 +188,13 @@ export async function GET(request) {
     }
 
     let images = [];
+    const words = q
+      .replace(/[^a-zA-Z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 2);
+    const shortQ = words.length > 2 ? words.slice(-2).join(" ") : "";
+    const firstQ = words.length > 2 ? words.slice(0, 2).join(" ") : "";
+
     try {
       images = await searchPexels(q, count, orientation);
     } catch {}
@@ -201,9 +208,29 @@ export async function GET(request) {
         images = await searchOpenverse(q, count, orientation);
       } catch {}
     }
+    if (images.length === 0 && orientation) {
+      try {
+        images = await searchOpenverse(q, count, "");
+      } catch {}
+    }
+    if (images.length === 0 && shortQ) {
+      try {
+        images = await searchOpenverse(shortQ, count, "");
+      } catch {}
+    }
+    if (images.length === 0 && firstQ && firstQ !== shortQ) {
+      try {
+        images = await searchOpenverse(firstQ, count, "");
+      } catch {}
+    }
     if (images.length === 0) {
       try {
         images = await searchWikimedia(q, count);
+      } catch {}
+    }
+    if (images.length === 0 && shortQ) {
+      try {
+        images = await searchWikimedia(shortQ, count);
       } catch {}
     }
 

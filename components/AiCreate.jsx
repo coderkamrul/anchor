@@ -1208,15 +1208,26 @@ async function sendAiPrompt(
 
       try {
         if (parsed.canvasPayload) {
-          await resolveAiStockImagesInPayload(parsed.canvasPayload);
+          try {
+            await resolveAiStockImagesInPayload(parsed.canvasPayload);
+          } catch (imgErr) {
+            console.warn("AI stock image resolution skipped:", imgErr);
+          }
           const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
           if (resApply?.appliedCount > 0) {
             appliedCount += resApply.appliedCount;
+            const createdAnyNodes =
+              (resApply.createdRootIds?.length || 0) > 0 ||
+              (resApply.createdNodeIds?.length || 0) > 0;
             const skippedSuffix =
               Array.isArray(resApply.failedOps) && resApply.failedOps.length > 0
                 ? ` · ${resApply.failedOps.length} skipped (${resApply.failedOps[0].reason})`
                 : "";
-            appliedBadge = `${resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`}${skippedSuffix}`;
+            const noNodesNote =
+              !createdAnyNodes && parsed.jsonTruncated
+                ? " · no frames created yet (truncated)"
+                : "";
+            appliedBadge = `${resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`}${skippedSuffix}${noNodesNote}`;
           } else if (Array.isArray(resApply?.failedOps) && resApply.failedOps.length > 0) {
             applyError = resApply.failedOps[0].reason || "";
           }
@@ -1239,10 +1250,10 @@ async function sendAiPrompt(
           }
         }
       } catch (applyErr) {
-        if (!appliedBadge && parsed.canvasPayload?.summary) {
-          appliedBadge = parsed.canvasPayload.summary;
-        }
-        console.warn("AI post-apply canvas warning:", applyErr);
+        console.error("AI canvas apply error:", applyErr);
+        applyError = applyErr?.message || "Failed to apply AI response to canvas";
+        appliedBadge = "";
+        appliedCount = 0;
       }
 
       const looksUnappliedClaim =

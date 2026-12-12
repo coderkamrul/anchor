@@ -31,6 +31,7 @@
  * plan state lives in the store (lib/plans.js — local demo state).
  */
 import { Fragment, useEffect, useRef, useState, useCallback, useLayoutEffect } from "react";
+import { applyBreakpointOverrides } from "../lib/breakpoints";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import CommentsPanel from "./CommentsPanel";
@@ -1355,6 +1356,7 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
   const [componentsCollapsed, setComponentsCollapsed] = useState(false);
   const [renamingCompId, setRenamingCompId] = useState(null);
   const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const activeBreakpoint = useEditorStore((s) => s.activeBreakpoint);
   const activeVariationId = useEditorStore((s) => s.activeVariationId);
   const activeStateKey = useEditorStore((s) => s.activeStateKey);
 
@@ -1497,12 +1499,14 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
     e.stopPropagation();
     const node = doc.nodes[nodeId];
     if (!node) return;
-    const isHidden = !!(node.hidden || node.visible === false || node.style?.opacity === 0);
+    const isBp = !activeComponentId && activeBreakpoint && activeBreakpoint !== "desktop";
+    const effNode = isBp ? applyBreakpointOverrides(node, activeBreakpoint) : node;
+    const isHidden = !!(effNode.hidden || effNode.visible === false || effNode.style?.opacity === 0);
     const willHide = !isHidden;
     patchNode(nodeId, {
       hidden: willHide,
       visible: !willHide,
-      style: { ...(node.style ?? {}), opacity: willHide ? 0 : 1 },
+      style: { ...(effNode.style ?? {}), opacity: willHide ? 0 : 1 },
     });
     if (willHide) {
       const subtree = new Set(G.subtreeIds(doc.nodes, nodeId));
@@ -2186,7 +2190,10 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
                 }
                 const { node, depth } = row;
                 const isSelected = selection.includes(node.id);
-                const isHidden = !!(node.hidden || node.visible === false || node.style?.opacity === 0);
+                const effNode = !activeComponentId && activeBreakpoint && activeBreakpoint !== "desktop"
+                  ? applyBreakpointOverrides(node, activeBreakpoint)
+                  : node;
+                const isHidden = !!(effNode.hidden || effNode.visible === false || effNode.style?.opacity === 0);
                 const isLocked = !!node.locked;
                 const isFrame = node.type === "frame";
                 const hasChildren = node.childIds && node.childIds.length > 0;
@@ -3663,8 +3670,13 @@ export default function EditorShell({ fileId }) {
     return () => window.removeEventListener("editor:request-leave", onRequestLeave);
   }, [fileId]);
 
+  const [addSvgSelectCb, setAddSvgSelectCb] = useState(null);
   useEffect(() => {
-    const handler = () => setIsAddSvgOpen(true);
+    const handler = (e) => {
+      const cb = typeof e?.detail?.onSelect === "function" ? e.detail.onSelect : null;
+      setAddSvgSelectCb(() => cb);
+      setIsAddSvgOpen(true);
+    };
     window.addEventListener("canvastool:open-add-svg-modal", handler);
     return () => window.removeEventListener("canvastool:open-add-svg-modal", handler);
   }, []);
@@ -4195,7 +4207,11 @@ export default function EditorShell({ fileId }) {
       )}
       <AddSvgModal
         isOpen={isAddSvgOpen}
-        onClose={() => setIsAddSvgOpen(false)}
+        onSelectSvg={addSvgSelectCb}
+        onClose={() => {
+          setIsAddSvgOpen(false);
+          setAddSvgSelectCb(null);
+        }}
       />
       <ShaderModal
         isOpen={isShaderModalOpen}

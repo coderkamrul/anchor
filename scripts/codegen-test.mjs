@@ -961,4 +961,103 @@ check("Wide root frames and >260px containers export fluid width + max-width whi
   assert.ok(jsx.includes("max-w-[1440px]"), "Next.js/React JSX should emit max-w-[1440px]");
 });
 
+// 21. Website builder features: semantic tags, animations, interactions, formConfig, mobile stacking, runtime JS
+check("Website builder semantic tags, animations, interactions, formConfig, and mobile hints export cleanly", () => {
+  const webDoc = {
+    tokens: [],
+    nodes: {
+      "site-root": {
+        id: "site-root",
+        name: "Landing",
+        type: "frame",
+        tag: "section",
+        size: { w: { kind: "fixed", px: 1920 }, h: { kind: "fit" } },
+        layout: { mode: "flex", direction: "column", gap: 24 },
+        responsive: { stackOnMobile: true },
+        animation: { enabled: true, trigger: "scroll", preset: "fade-up", duration: 650, delay: 0, easing: "cubic-bezier(0.22, 1, 0.36, 1)", once: true },
+        childIds: ["faq-btn", "faq-ans", "contact-form"],
+      },
+      "faq-btn": {
+        id: "faq-btn",
+        name: "FAQ Trigger",
+        type: "frame",
+        parentId: "site-root",
+        size: { w: { kind: "fixed", px: 400 }, h: { kind: "fit" } },
+        interactions: [{ id: "i1", trigger: "click", action: "toggle_visibility", targetId: "faq-ans" }],
+        childIds: [],
+      },
+      "faq-ans": {
+        id: "faq-ans",
+        name: "FAQ Answer",
+        type: "frame",
+        parentId: "site-root",
+        size: { w: { kind: "fixed", px: 400 }, h: { kind: "fit" } },
+        childIds: [],
+      },
+      "contact-form": {
+        id: "contact-form",
+        name: "Contact Form",
+        type: "frame",
+        tag: "form",
+        parentId: "site-root",
+        size: { w: { kind: "fixed", px: 400 }, h: { kind: "fit" } },
+        formConfig: { successMessage: "Sent successfully!" },
+        childIds: [],
+      },
+    },
+  };
+
+  const html = C.nodeToHtmlDocument(webDoc.nodes["site-root"], webDoc);
+  assert.ok(html.includes("<section"), "HTML+CSS should emit semantic <section> tag");
+  assert.ok(html.includes("<form"), "HTML+CSS should emit semantic <form> tag");
+  assert.ok(html.includes('data-anchor-anim="fade-up"'), "HTML+CSS should emit scroll animation attribute");
+  assert.ok(html.includes("data-anchor-interactions="), "HTML+CSS should emit click interaction attribute");
+  assert.ok(html.includes('data-anchor-stack-mobile="true"'), "HTML+CSS should emit mobile stacking attribute");
+  assert.ok(html.includes('data-anchor-success="Sent successfully!"'), "HTML+CSS should emit form success message");
+  assert.ok(html.includes("IntersectionObserver"), "HTML+CSS should embed lightweight runtime JS");
+
+  const tw = C.nodeToTailwindHtml(webDoc.nodes["site-root"], webDoc);
+  assert.ok(tw.includes("<section"), "Tailwind HTML should emit semantic <section> tag");
+  assert.ok(tw.includes("IntersectionObserver"), "Tailwind HTML should embed lightweight runtime JS");
+});
+
+// 22. Single-frame breakpoint overrides emit clean @media queries
+check("Breakpoint overrides (laptop/phone) emit clean @media CSS rules", () => {
+  const bpDoc = {
+    tokens: [],
+    nodes: {
+      "bp-root": {
+        id: "bp-root",
+        name: "Responsive Hero",
+        type: "frame",
+        size: { w: { kind: "fixed", px: 1920 }, h: { kind: "fit" } },
+        layout: { mode: "flex", direction: "row", gap: 32, padding: { t: 48, r: 48, b: 48, l: 48 } },
+        bpOverrides: {
+          laptop: { layout: { gap: 20 } },
+          phone: { layout: { direction: "column", gap: 12, padding: { t: 24, r: 16, b: 24, l: 16 } } },
+        },
+        childIds: ["bp-title"],
+      },
+      "bp-title": {
+        id: "bp-title",
+        name: "Title",
+        type: "text",
+        parentId: "bp-root",
+        size: { w: { kind: "fit" }, h: { kind: "fit" } },
+        text: { content: "Hello", fontSize: 64, fontWeight: 700, color: "#111111" },
+        bpOverrides: {
+          phone: { text: { fontSize: 36 } },
+        },
+      },
+    },
+  };
+
+  const html = C.nodeToHtmlDocument(bpDoc.nodes["bp-root"], bpDoc);
+  assert.ok(html.includes("@media (max-width: 1280px)"), "HTML+CSS should emit laptop @media query");
+  assert.ok(html.includes("gap: 20px !important;"), "Laptop @media should include overridden gap");
+  assert.ok(html.includes("@media (max-width: 768px)"), "HTML+CSS should emit phone @media query");
+  assert.ok(html.includes("flex-direction: column !important;"), "Phone @media should include overridden flex-direction");
+  assert.ok(html.includes("font-size: 36px !important;"), "Phone @media should include overridden font-size");
+});
+
 console.log(`\n${passed} codegen checks passed`);

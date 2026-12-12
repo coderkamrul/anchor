@@ -1,23 +1,27 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   ArrowLeft,
   Check,
   ExternalLink,
+  Laptop,
   Layers,
   Loader2,
   Maximize2,
-  Moon,
+  Monitor,
   Search,
   Share2,
+  Smartphone,
   Sparkles,
-  Sun,
   Trash2,
   X,
 } from "lucide-react";
 import { useSession } from "@/lib/auth";
+import { nodeToHtmlDocument } from "@/lib/codegen";
+import { PHONE_PRESET_GROUPS } from "@/lib/breakpoints";
 import CanvasNode, { ExternalDocProvider, PreviewModeProvider } from "./CanvasNode";
 
 const COVER_TEMPLATES = [
@@ -408,8 +412,44 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
   const { user } = useSession();
   const [detail, setDetail] = useState(() => (item?.payload ? item : null));
   const [loading, setLoading] = useState(!item?.payload);
-  const [stageBg, setStageBg] = useState("light");
+  const [stageBg] = useState("light");
+  const [bp, setBp] = useState("desktop");
+  const [phoneW, setPhoneW] = useState(390);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [phoneGroupId, setPhoneGroupId] = useState("iphone");
+  const [customW, setCustomW] = useState(null);
+  const [isDraggingResize, setIsDraggingResize] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, []);
+
+  const startResize = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = customW ?? (bp === "phone" ? phoneW : 1280);
+    setIsDraggingResize(true);
+    const onMove = (ev) => {
+      const next = Math.max(320, Math.min(1920, Math.round(startW + (ev.clientX - startX) * 2)));
+      setCustomW(next);
+    };
+    const onUp = () => {
+      setIsDraggingResize(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
@@ -515,6 +555,22 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
   const previewRoot = rootId && previewNodes ? previewNodes[rootId] : null;
   const hasLive = Boolean(previewRoot && previewNodes);
 
+  const previewHtml = useMemo(() => {
+    if (!hasLive || !previewRoot || !previewNodes) return "";
+    try {
+      return nodeToHtmlDocument(previewRoot, {
+        nodes: previewNodes,
+        tokens: payload?.tokens ?? [],
+        assets: payload?.assets ?? {},
+        components: payload?.components ?? [],
+        pages: [{ id: "showcase-page", background: stageBg === "dark" ? "#0F0F12" : "#FFFFFF" }],
+      });
+    } catch (err) {
+      console.error("Showcase HTML preview error:", err);
+      return "";
+    }
+  }, [hasLive, previewRoot, previewNodes, payload?.tokens, payload?.assets, payload?.components, stageBg]);
+
   const isFitW = previewRoot?.size?.w?.kind === "fit";
   const isFitH = previewRoot?.size?.h?.kind === "fit";
   const baseW = Math.max(
@@ -555,9 +611,9 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
     } catch {}
   };
 
-  return (
+  const showcaseModalContent = (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#FCFCF9] dark:bg-[#111114]"
+      className="fixed inset-0 z-[9999] flex flex-col bg-[#FCFCF9] dark:bg-[#111114]"
       role="dialog"
       aria-modal="true"
       aria-label={item.name || "Component preview"}
@@ -595,8 +651,97 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
           </div>
         </div>
 
-        {/* Right: Delete (owner) + Share + Theme Toggle + Close */}
+        {/* Right: Responsive Pill + Delete (owner) + Share + Close */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative flex items-center p-0.5 rounded-lg bg-[#EFEFE8] dark:bg-[#1C1C21] border border-[#D7D7D6] dark:border-[#2C2C32]">
+            {[
+              { id: "desktop", label: "Desktop", Icon: Monitor },
+              { id: "laptop", label: "Laptop (1280px)", Icon: Laptop },
+              { id: "phone", label: `Phone (${phoneW}px) — click again for models`, Icon: Smartphone },
+            ].map(({ id, label, Icon }) => {
+              const active = bp === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    if (id === "phone" && bp === "phone") {
+                      setPhoneMenuOpen((v) => !v);
+                    } else {
+                      setPhoneMenuOpen(false);
+                      setCustomW(null);
+                      setBp(id);
+                    }
+                  }}
+                  className={`h-6 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[#146EE6] text-white"
+                      : "text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white"
+                  }`}
+                  title={label}
+                  aria-label={label}
+                >
+                  <Icon size={13} />
+                </button>
+              );
+            })}
+            {phoneMenuOpen && bp === "phone" && (
+              <div className="absolute top-[calc(100%+6px)] left-0 z-50 flex items-start gap-1">
+                <div className="min-w-[156px] p-1 rounded-lg bg-[#FCFCF9] dark:bg-[#151519] border border-[#D7D7D6] dark:border-[#2C2C32] shadow-xl flex flex-col gap-0.5">
+                  {PHONE_PRESET_GROUPS.map((group) => {
+                    const isOpen = phoneGroupId === group.id;
+                    const hasActive = group.items.some((it) => it.width === phoneW);
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        onMouseEnter={() => setPhoneGroupId(group.id)}
+                        onClick={() => setPhoneGroupId(group.id)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[11.5px] cursor-pointer text-left whitespace-nowrap ${
+                          isOpen ? "bg-[#EFEFE4] dark:bg-[#26262C]" : ""
+                        } ${hasActive ? "text-[#146EE6] font-semibold" : "text-[#181818] dark:text-[#E4E4E7]"}`}
+                      >
+                        <span>{group.label}</span>
+                        <span className="opacity-55 text-[10px]">▸</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const activeGroup = PHONE_PRESET_GROUPS.find((g) => g.id === phoneGroupId) || PHONE_PRESET_GROUPS[0];
+                  return (
+                    <div className="min-w-[190px] p-1 rounded-lg bg-[#FCFCF9] dark:bg-[#151519] border border-[#D7D7D6] dark:border-[#2C2C32] shadow-xl flex flex-col gap-0.5">
+                      {activeGroup.items.map((preset) => {
+                        const selected = phoneW === preset.width;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setPhoneW(preset.width);
+                              setCustomW(null);
+                              setPhoneMenuOpen(false);
+                            }}
+                            className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md text-[11.5px] cursor-pointer text-left whitespace-nowrap ${
+                              selected
+                                ? "bg-[#146EE6] text-white"
+                                : "text-[#181818] dark:text-[#E4E4E7] hover:bg-[#EFEFE4] dark:hover:bg-[#26262C]"
+                            }`}
+                          >
+                            <span>{preset.label}</span>
+                            <span className={`font-mono text-[10.5px] ${selected ? "opacity-90" : "opacity-60"}`}>
+                              {preset.width}px
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+
           {isOwner && !confirmDelete && (
             <button
               type="button"
@@ -668,15 +813,6 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
 
           <button
             type="button"
-            onClick={() => setStageBg((b) => (b === "light" ? "dark" : "light"))}
-            title="Toggle preview backdrop"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
-          >
-            {stageBg === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
             onClick={onClose}
             aria-label="Close preview"
             className="w-8 h-8 rounded-lg flex items-center justify-center text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
@@ -688,71 +824,72 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
 
       <div
         ref={stageRef}
-        className={`relative flex-1 w-full overflow-auto flex items-center justify-center p-6 transition-colors ${
-          stageBg === "dark" ? "bg-[#0F0F12]" : "bg-[#EFEFE8]"
+        className={`relative flex-1 w-full overflow-hidden flex items-center justify-center transition-colors ${
+          bp === "desktop" ? "bg-[#FFFFFF]" : "bg-[#18181B]"
         }`}
-          style={{
-            backgroundImage:
-              stageBg === "dark"
-                ? "radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)"
-                : "radial-gradient(rgba(0,0,0,0.09) 1px, transparent 1px)",
-            backgroundSize: "18px 18px",
-          }}
-        >
-          {loading && !hasLive && !item.thumbnailUrl ? (
-            <div className="flex items-center gap-2 text-sm text-[#666660] dark:text-[#A1A1AA]">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Loading component preview...</span>
-            </div>
-          ) : hasLive ? (
-            <div
-              className="relative shadow-[0_24px_60px_rgba(0,0,0,0.22)] rounded-md overflow-visible"
-              style={{ width: scaledW, height: scaledH }}
-            >
-              <div
-                ref={innerRef}
-                style={{
-                  width: frameW,
-                  minHeight: baseH,
-                  transform: `scale(${scale})`,
-                  transformOrigin: "top left",
-                  position: "relative",
-                  userSelect: "text",
-                }}
-              >
-                <ExternalDocProvider
-                  value={{
-                    components: payload?.components ?? [],
-                    nodes: payload?.nodes ?? {},
-                  }}
-                >
-                  <PreviewModeProvider value={true}>
-                    <CanvasNode
-                      node={previewRoot}
-                      nodes={previewNodes}
-                      tokens={payload?.tokens ?? []}
-                      assets={payload?.assets ?? {}}
-                      zIndexOverride={1}
-                    />
-                  </PreviewModeProvider>
-                </ExternalDocProvider>
-              </div>
-            </div>
-          ) : item.thumbnailUrl ? (
-            <img
-              src={item.thumbnailUrl}
-              alt={item.name || "Component preview"}
-              className="max-w-full max-h-full object-contain rounded-lg shadow-xl border border-black/10 dark:border-white/10"
+      >
+        {loading && !hasLive && !item.thumbnailUrl ? (
+          <div className="flex items-center gap-2 text-sm text-[#666660] dark:text-[#A1A1AA]">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Loading component preview...</span>
+          </div>
+        ) : hasLive && previewHtml ? (
+          <div
+            className="relative h-full flex"
+            style={{
+              width: bp === "desktop" ? "100%" : `${customW ?? (bp === "phone" ? phoneW : 1280)}px`,
+              maxWidth: "100%",
+              transition: isDraggingResize ? "none" : "width 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            <iframe
+              key={`${item.id}`}
+              title={item.name || "Showcase Preview"}
+              srcDoc={previewHtml}
+              sandbox="allow-scripts allow-forms allow-popups allow-same-origin"
+              style={{
+                width: "100%",
+                height: "100%",
+                border: "none",
+                display: "block",
+                background: "#FFFFFF",
+                pointerEvents: isDraggingResize ? "none" : "auto",
+              }}
             />
-          ) : (
-            <div className="flex flex-col items-center gap-2 text-sm text-[#666660] dark:text-[#A1A1AA]">
-              <Layers className="w-8 h-8 opacity-40" />
-              <span>Preview unavailable for this frame.</span>
-            </div>
-          )}
-        </div>
+            {bp !== "desktop" && (
+              <div
+                onMouseDown={startResize}
+                title="Drag to resize viewport width"
+                className="w-3 shrink-0 h-full cursor-ew-resize flex items-center justify-center bg-[#18181B] hover:bg-[#27272A] border-l border-white/10 select-none group"
+              >
+                <div className="w-1 h-12 rounded-full bg-white/30 group-hover:bg-[#3B82F6] transition-colors" />
+              </div>
+            )}
+            {isDraggingResize && (
+              <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[10002] px-2.5 py-1 rounded-full bg-[#111114] border border-white/15 text-white text-[11px] font-mono shadow-lg pointer-events-none">
+                {customW ?? (bp === "phone" ? phoneW : 1280)}px
+              </div>
+            )}
+          </div>
+        ) : item.thumbnailUrl ? (
+          <img
+            src={item.thumbnailUrl}
+            alt={item.name || "Component preview"}
+            className="max-w-full max-h-full object-contain rounded-lg shadow-xl border border-black/10 dark:border-white/10"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-sm text-[#666660] dark:text-[#A1A1AA]">
+            <Layers className="w-8 h-8 opacity-40" />
+            <span>Preview unavailable for this frame.</span>
+          </div>
+        )}
+      </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(showcaseModalContent, document.body)
+    : showcaseModalContent;
 }
 
 export default function ShowcaseGallery({ userId = null }) {

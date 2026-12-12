@@ -16,7 +16,8 @@
  * which hit-tests via the `data-node-id` attribute below.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Code2, Play } from "lucide-react";
+import { Code2, Laptop, Monitor, Play, Smartphone } from "lucide-react";
+import { PHONE_PRESET_GROUPS, applyBreakpointOverrides } from "@/lib/breakpoints";
 
 const PreviewModeContext = createContext(false);
 export const PreviewModeProvider = PreviewModeContext.Provider;
@@ -28,6 +29,7 @@ const GroupHoverContext = createContext({ hovered: false, pressed: false });
 const VariantOverrideContext = createContext(null);
 const InheritedLinkContext = createContext(false);
 import { cleanAndNormalizeHtml, applyStyleToRange, normalizeElement } from "@/lib/richtext";
+import { buildSharedWebsiteCss, normalizeAnimation } from "@/lib/website-runtime";
 import {
   buildFilterCss,
   buildGradientCss,
@@ -36,6 +38,7 @@ import {
   cssColor,
   resolvePaint,
   resolvePaintColor,
+  buildPatternFillCss,
 } from "@/lib/model";
 import { anchorsToD, pathBounds } from "@/lib/path";
 import ShaderNode from "./ShaderNode";
@@ -490,6 +493,9 @@ function fillProps(node, tokens, assets) {
     if (fill.kind === "gradient") {
       return { backgroundImage: resolvePaint(fill, tokens) };
     }
+    if (fill.kind === "pattern") {
+      return buildPatternFillCss(fill) || {};
+    }
     if (fill.kind === "image") {
       const url = assets?.[fill.assetId] || fill.url;
       if (!url) return {};
@@ -520,6 +526,19 @@ function fillProps(node, tokens, assets) {
       bgSizes.push("100% 100%");
       bgPositions.push("center");
       bgRepeats.push("no-repeat");
+    } else if (fill.kind === "pattern") {
+      const p = buildPatternFillCss(fill);
+      if (p?.backgroundImage) {
+        // grid pattern emits 2 comma-separated gradients
+        const count = fill.patternType === "grid" ? 2 : 1;
+        bgImages.push(p.backgroundImage);
+        for (let i = 0; i < count; i++) {
+          bgSizes.push(p.backgroundSize);
+          bgPositions.push(p.backgroundPosition);
+          bgRepeats.push(p.backgroundRepeat);
+          if (i > 0) blendModes.push(blend);
+        }
+      }
     } else if (fill.kind === "image") {
       const url = assets?.[fill.assetId] || fill.url;
       if (url) {
@@ -755,6 +774,10 @@ function FrameNameLabel({ node, isSelected }) {
   const [editName, setEditName] = useState(node.name || "");
   const inputRef = useRef(null);
 
+  const activeBp = useEditorStore((s) => s.frameBreakpoints?.[node.id] || "desktop");
+  const activePhoneW = useEditorStore((s) => s.activePhoneWidth);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [phoneGroupId, setPhoneGroupId] = useState("iphone");
   useEffect(() => {
     if (!isEditing) {
       setEditName(node.name || "");
@@ -805,7 +828,15 @@ function FrameNameLabel({ node, isSelected }) {
   const posY = (Number.isFinite(rawY) ? rawY : 0) - marT;
 
   const rot = Number(node.rotation ?? 0);
-  const w = Number(node.size?.w?.px ?? node.w ?? 100);
+  const maxWNum = typeof node.maxWidth === "number" ? node.maxWidth : parseFloat(node.maxWidth);
+  const baseW = Number(node.size?.w?.px ?? node.w ?? 100);
+  const rawW = Number.isFinite(maxWNum) && maxWNum > 0 ? Math.min(baseW, maxWNum) : baseW;
+  const w =
+    activeBp === "phone"
+      ? activePhoneW
+      : activeBp === "laptop"
+        ? Math.min(rawW, 1280)
+        : rawW;
   const h = Number(node.size?.h?.px ?? node.h ?? 100);
 
   const containerStyle = {
@@ -939,6 +970,184 @@ function FrameNameLabel({ node, isSelected }) {
             pointerEvents: "auto",
           }}
         >
+        <div
+          data-frame-bp-pill={node.id}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          style={{
+            position: "relative",
+            pointerEvents: "auto",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "1px",
+            padding: "2px",
+            marginRight: "4px",
+            borderRadius: "6px",
+            background: "var(--surface-panel)",
+            border: "1px solid var(--line)",
+            flexShrink: 0,
+          }}
+        >
+          {[
+            { id: "desktop", label: "Desktop", Icon: Monitor },
+            { id: "laptop", label: "Laptop (1280px)", Icon: Laptop },
+            { id: "phone", label: `Phone (${activePhoneW}px) — click again for models`, Icon: Smartphone },
+          ].map(({ id, label, Icon }) => {
+            const active = activeBp === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (id === "phone" && activeBp === "phone") {
+                    setPhoneMenuOpen((v) => !v);
+                  } else {
+                    setPhoneMenuOpen(false);
+                    useEditorStore.getState().setFrameBreakpoint(node.id, id);
+                  }
+                }}
+                title={`${label}`}
+                aria-label={`${label}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "18px",
+                  height: "18px",
+                  padding: 0,
+                  borderRadius: "4px",
+                  border: "none",
+                  outline: "none",
+                  cursor: "pointer",
+                  background: active ? "var(--accent)" : "transparent",
+                  color: active ? "#FFFFFF" : "var(--text-2)",
+                  transition: "background 120ms ease, color 120ms ease",
+                }}
+              >
+                <Icon size={11} strokeWidth={1.7} />
+              </button>
+            );
+          })}
+          {phoneMenuOpen && activeBp === "phone" && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                right: 0,
+                zIndex: 999,
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "4px",
+              }}
+            >
+              <div
+                style={{
+                  minWidth: "152px",
+                  padding: "4px",
+                  borderRadius: "8px",
+                  background: "var(--surface-panel)",
+                  border: "1px solid var(--line)",
+                  boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1px",
+                }}
+              >
+                {PHONE_PRESET_GROUPS.map((group) => {
+                  const isOpen = phoneGroupId === group.id;
+                  const hasActive = group.items.some((it) => it.width === activePhoneW);
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onMouseEnter={() => setPhoneGroupId(group.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPhoneGroupId(group.id);
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "8px",
+                        padding: "5px 8px",
+                        borderRadius: "5px",
+                        border: "none",
+                        background: isOpen ? "var(--surface-hover)" : "transparent",
+                        color: hasActive ? "var(--accent)" : "var(--text-1)",
+                        fontSize: "11px",
+                        fontWeight: hasActive ? 600 : 500,
+                        cursor: "pointer",
+                        textAlign: "left",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span>{group.label}</span>
+                      <span style={{ opacity: 0.55, fontSize: "10px" }}>▸</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const activeGroup = PHONE_PRESET_GROUPS.find((g) => g.id === phoneGroupId) || PHONE_PRESET_GROUPS[0];
+                return (
+                  <div
+                    style={{
+                      minWidth: "184px",
+                      padding: "4px",
+                      borderRadius: "8px",
+                      background: "var(--surface-panel)",
+                      border: "1px solid var(--line)",
+                      boxShadow: "0 10px 30px rgba(0,0,0,0.18)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "1px",
+                    }}
+                  >
+                    {activeGroup.items.map((preset) => {
+                      const selected = activePhoneW === preset.width;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            useEditorStore.getState().setActivePhoneWidth(preset.width);
+                            setPhoneMenuOpen(false);
+                          }}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "10px",
+                            padding: "5px 8px",
+                            borderRadius: "5px",
+                            border: "none",
+                            background: selected ? "var(--accent)" : "transparent",
+                            color: selected ? "#FFFFFF" : "var(--text-1)",
+                            fontSize: "11px",
+                            cursor: "pointer",
+                            textAlign: "left",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <span>{preset.label}</span>
+                          <span style={{ opacity: selected ? 0.9 : 0.6, fontFamily: "monospace" }}>
+                            {preset.width}px
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
         <button
           type="button"
           data-frame-code-btn={node.id}
@@ -1432,6 +1641,7 @@ function TextNodeContent({ node, tokens, common, interactiveHandlers = {} }) {
   return (
     <>
       <div
+        id={node.anchorId || undefined}
         data-node-id={node.id}
         {...interactiveHandlers}
         onDoubleClick={(e) => {
@@ -1567,6 +1777,7 @@ export default function CanvasNode({
   assets = {},
   flexCtx = null,
   zIndexOverride = null,
+  inheritedBp = null,
 }) {
   const editingTextId = useEditorStore((s) => s.editingTextId);
   const externalDoc = useContext(ExternalDocContext);
@@ -1576,6 +1787,10 @@ export default function CanvasNode({
   const docAllNodes = externalDoc?.nodes ?? storeAllNodes;
   const activeComponentId = useEditorStore((s) => s.activeComponentId);
   const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
+  const isRawRoot = !rawNode?.parentId;
+  const rootFrameBp = useEditorStore((s) => (isRawRoot && rawNode?.id ? s.frameBreakpoints?.[rawNode.id] || "desktop" : null));
+  const activeBreakpoint = isRawRoot ? rootFrameBp : (inheritedBp || "desktop");
+  const activePhoneWidth = useEditorStore((s) => s.activePhoneWidth);
   const statePreviewEnabled = useEditorStore((s) => s.statePreviewEnabled);
   const selectionIds = useEditorStore((s) => s.selection);
   const isSelected = selectionIds.includes(rawNode?.id);
@@ -1585,6 +1800,81 @@ export default function CanvasNode({
   const parentGroupHover = useContext(GroupHoverContext);
   const [instanceHovered, setInstanceHovered] = useState(false);
   const [instancePressed, setInstancePressed] = useState(false);
+  const previewNodeRef = useRef(null);
+  const topLevelAnim =
+    isPreviewMode && rawNode?.animation && rawNode.animation.enabled !== false
+      ? normalizeAnimation(rawNode.animation)
+      : null;
+
+  useEffect(() => {
+    if (!isPreviewMode || typeof document === "undefined") return;
+    let styleEl = document.getElementById("anchor-website-anim-css");
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "anchor-website-anim-css";
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = buildSharedWebsiteCss();
+    if (!topLevelAnim || !rawNode?.id || topLevelAnim.trigger !== "scroll") return;
+    const el = previewNodeRef.current;
+    if (!el) return;
+
+    // Find nearest scrollable container (e.g. FramePreviewModal / Showcase stage) so
+    // scroll reveals work inside scaled full-screen preview modals as well as window.
+    let scrollRoot = null;
+    let p = el.parentElement;
+    while (p && p !== document.body && p !== document.documentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if (oy === "auto" || oy === "scroll") {
+        scrollRoot = p;
+        break;
+      }
+      p = p.parentElement;
+    }
+
+    const revealIfVisible = () => {
+      const r = el.getBoundingClientRect();
+      const rootRect = scrollRoot ? scrollRoot.getBoundingClientRect() : { top: 0, bottom: window.innerHeight || 900 };
+      const inView = r.top < rootRect.bottom + 80;
+      if (inView) {
+        el.classList.add("anchor-in");
+      } else if (!topLevelAnim.once) {
+        el.classList.remove("anchor-in");
+      }
+    };
+
+    el.classList.remove("anchor-in");
+    let io = null;
+    if ("IntersectionObserver" in window) {
+      io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              el.classList.add("anchor-in");
+              if (topLevelAnim.once && io) io.unobserve(el);
+            } else if (!topLevelAnim.once) {
+              el.classList.remove("anchor-in");
+            }
+          });
+        },
+        { root: scrollRoot, threshold: 0.01, rootMargin: "0px 0px 40px 0px" },
+      );
+      io.observe(el);
+    }
+
+    revealIfVisible();
+    const t1 = setTimeout(revealIfVisible, 120);
+    const t2 = setTimeout(revealIfVisible, 450);
+    document.addEventListener("scroll", revealIfVisible, { passive: true, capture: true });
+    window.addEventListener("resize", revealIfVisible, { passive: true });
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      if (io) io.disconnect();
+      document.removeEventListener("scroll", revealIfVisible, { capture: true });
+      window.removeEventListener("resize", revealIfVisible);
+    };
+  }, [isPreviewMode, rawNode?.id, topLevelAnim?.preset, topLevelAnim?.trigger, topLevelAnim?.once, topLevelAnim?.duration, topLevelAnim?.delay]);
 
   // Resolve interactive variation state (Initial / Hover / Pressed) for component instances
   // both in Preview mode AND on the Page canvas (when not inside Component Canvas).
@@ -1781,14 +2071,19 @@ export default function CanvasNode({
             : {}),
       }
     : rawNode;
+  const effectiveBp = !activeComponentId ? activeBreakpoint : "desktop";
+  const bpResolved =
+    effectiveBp !== "desktop"
+      ? applyBreakpointOverrides(baseWithOv, effectiveBp)
+      : baseWithOv;
   const node = activeNodeState
     ? {
-        ...baseWithOv,
+        ...bpResolved,
         ...(activeNodeState.style
-          ? { style: { ...(baseWithOv.style || {}), ...activeNodeState.style } }
+          ? { style: { ...(bpResolved.style || {}), ...activeNodeState.style } }
           : {}),
         ...(activeNodeState.text
-          ? { text: { ...(baseWithOv.text || {}), ...activeNodeState.text } }
+          ? { text: { ...(bpResolved.text || {}), ...activeNodeState.text } }
           : {}),
         ...(activeNodeState.rawStyle !== undefined
           ? { rawStyle: activeNodeState.rawStyle }
@@ -1798,9 +2093,13 @@ export default function CanvasNode({
           ? { clipContent: activeNodeState.clipContent }
           : {}),
       }
-    : baseWithOv;
+    : bpResolved;
 
-  if (!node || node.hidden || node.visible === false) return null;
+  const responsiveHidden =
+    !activeComponentId &&
+    ((effectiveBp === "phone" && node.responsive?.hideOnMobile) ||
+      (effectiveBp === "desktop" && node.responsive?.hideOnDesktop));
+  if (!node || node.hidden || node.visible === false || responsiveHidden) return null;
 
   const isRootFrame = (node.type === "frame" || node.type === "rect") && (node.parentId === null || !node.parentId);
   const isFlex = node.layout?.mode === "flex";
@@ -1810,8 +2109,22 @@ export default function CanvasNode({
   // -- box geometry ---------------------------------------------------------
   const defaultWKind = node.wMode === "Fill" ? "fill" : (node.wMode === "Fit" || node.wMode === "Auto" || node.type === "text") ? "fit" : "fixed";
   const defaultHKind = node.hMode === "Fill" ? "fill" : (node.hMode === "Fit" || node.hMode === "Auto" || node.type === "text") ? "fit" : "fixed";
+  const rawWSize = node.size?.w || { kind: defaultWKind, px: typeof node.w === "number" ? node.w : 100 };
+  const bpWidthCap =
+    !activeComponentId && effectiveBp === "phone"
+      ? activePhoneWidth
+      : !activeComponentId && effectiveBp === "laptop"
+        ? 1280
+        : null;
+  const bpRootW = bpWidthCap
+    ? isRootFrame
+      ? { kind: "fixed", px: effectiveBp === "phone" ? activePhoneWidth : Math.min(rawWSize.kind === "fixed" ? rawWSize.px || 1280 : 1280, 1280) }
+      : rawWSize.kind === "fixed" && rawWSize.px > bpWidthCap
+        ? { kind: "fill" }
+        : rawWSize
+    : rawWSize;
   const nodeSize = {
-    w: node.size?.w || { kind: defaultWKind, px: typeof node.w === "number" ? node.w : 100 },
+    w: bpRootW,
     h: node.size?.h || { kind: defaultHKind, px: typeof node.h === "number" ? node.h : 100 },
   };
   const rawNodeX = Number(node.position?.x ?? node.x ?? 0);
@@ -1824,6 +2137,8 @@ export default function CanvasNode({
   const box = {};
   if (zIndexOverride != null) {
     box.zIndex = zIndexOverride;
+  } else if (node.zIndex != null && Number.isFinite(Number(node.zIndex))) {
+    box.zIndex = Number(node.zIndex);
   }
 
   // Check for visible child layers
@@ -1867,11 +2182,23 @@ export default function CanvasNode({
     // In-flow flex item: lib/flex.js owns size/flex; no left/top.
     // position:relative keeps the element a containing block for its own
     // absolutely-positioned children without affecting flex layout.
-    box.position = "relative";
+    const posType = node.position?.type || (node.position?.absolute ? "absolute" : "relative");
+    box.position = isPreviewMode && (posType === "sticky" || posType === "fixed") ? posType : "relative";
+    if (isPreviewMode && (posType === "sticky" || posType === "fixed")) {
+      for (const side of ["top", "right", "bottom", "left"]) {
+        const v = node.position?.[side];
+        if (v !== undefined && v !== null && v !== "") {
+          box[side] = typeof v === "number" ? `${v}px` : (/^-?\d+(\.\d+)?$/.test(String(v).trim()) ? `${String(v).trim()}px` : String(v));
+        }
+      }
+    }
     Object.assign(box, flexCtx.style);
     if (isContainer && (nodeSize.w?.kind === "fit" || nodeSize.w?.kind === "auto")) {
       if (hasFlowChildren) {
         box.width = isFlex ? (!node.parentId ? "max-content" : "fit-content") : (freeformFitW ? `${freeformFitW}px` : "fit-content");
+        delete box.minWidth;
+      } else if (hasVisibleChildren && freeformFitW) {
+        box.width = `${freeformFitW}px`;
         delete box.minWidth;
       } else {
         box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
@@ -1988,6 +2315,9 @@ export default function CanvasNode({
       if (hasFlowChildren) {
         box.width = isFlex ? (!node.parentId ? "max-content" : "fit-content") : (freeformFitW ? `${freeformFitW}px` : "fit-content");
         delete box.minWidth;
+      } else if (hasVisibleChildren && freeformFitW) {
+        box.width = `${freeformFitW}px`;
+        delete box.minWidth;
       } else {
         box.width = (nodeSize.w?.px != null && nodeSize.w.px >= 0) ? `${nodeSize.w.px}px` : "100px";
         box.minWidth = box.width;
@@ -2020,6 +2350,13 @@ export default function CanvasNode({
       if (node.text?.truncation || nodeSize.w?.kind === "fill") {
         box.minWidth = 0;
       }
+    } else if (activeComponentId && !node.parentId && (nodeSize.w?.kind === "fill" || nodeSize.w?.kind === "relative")) {
+      const compFallbackW =
+        (node.maxWidth != null && Number(node.maxWidth) > 0 ? Number(node.maxWidth) : 0) ||
+        (nodeSize.w?.px > 0 ? nodeSize.w.px : 0) ||
+        (node.w > 0 ? node.w : 0) ||
+        (/drawer|mobile/i.test(node.name || "") ? 340 : 320);
+      box.width = `${compFallbackW}px`;
     } else {
       box.width = flowSizeCss(nodeSize.w, tokens, node);
     }
@@ -2061,6 +2398,12 @@ function applySafeTransition(styleObj, transitionCss) {
     delete styleObj.transitionProperty;
     delete styleObj.transitionTimingFunction;
     delete styleObj.transitionDelay;
+  }
+  if (styleObj.overflow !== undefined) {
+    const ov = styleObj.overflow;
+    delete styleObj.overflow;
+    if (styleObj.overflowX === undefined) styleObj.overflowX = ov;
+    if (styleObj.overflowY === undefined) styleObj.overflowY = ov;
   }
   return styleObj;
 }
@@ -2279,6 +2622,7 @@ function applySafeTransition(styleObj, transitionCss) {
 
     body = (
       <div
+        id={node.anchorId || undefined}
         data-node-id={node.id}
         {...nodeMouseHandlers}
         style={{
@@ -2286,6 +2630,13 @@ function applySafeTransition(styleObj, transitionCss) {
           border: "none",        // SVG nodes must never show CSS borders
           outline: "none",
           color: svgColor,
+          flexShrink: 0,
+          ...(common.width === "fit-content" || !common.width
+            ? { width: `${node.size?.w?.px || 16}px` }
+            : {}),
+          ...(common.height === "fit-content" || !common.height
+            ? { height: `${node.size?.h?.px || 16}px` }
+            : {}),
           display: isNodeHidden ? "none" : "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -2348,6 +2699,7 @@ function applySafeTransition(styleObj, transitionCss) {
     // so rounded shader boxes round cleanly at any radius.
     body = (
       <div
+        id={node.anchorId || undefined}
         data-node-id={node.id}
         {...nodeMouseHandlers}
         style={{
@@ -2441,11 +2793,49 @@ function applySafeTransition(styleObj, transitionCss) {
     const inp = node.input && typeof node.input === "object" ? node.input : {};
     const kind = inp.kind || "text";
     const fillCss = fillProps(node, tokens, assets);
+    const defaultControlColor = (() => {
+      if (node.text?.color) return node.text.color;
+      if (node.input?.textColor) return node.input.textColor;
+      if (node.style?.color) return node.style.color;
+      if (kind === "submit") return "#FFFFFF";
+      const isDarkPaint = (n) => {
+        const solidFill =
+          (Array.isArray(n?.style?.fills) ? n.style.fills.find((f) => f && f.visible !== false && f.kind === "solid") : null) ||
+          (n?.style?.fill?.kind === "solid" ? n.style.fill : null);
+        if (!solidFill) return null;
+        if (solidFill.alpha != null && solidFill.alpha < 0.2) return null;
+        const raw = solidFill.color ? String(solidFill.color).trim() : "";
+        const m = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        if (m) {
+          const hex = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+          const r = parseInt(hex.slice(0, 2), 16);
+          const g = parseInt(hex.slice(2, 4), 16);
+          const b = parseInt(hex.slice(4, 6), 16);
+          return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.58;
+        }
+        const rgba = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?/i);
+        if (rgba) {
+          if (rgba[4] != null && parseFloat(rgba[4]) < 0.2) return null;
+          return (0.299 * +rgba[1] + 0.587 * +rgba[2] + 0.114 * +rgba[3]) / 255 < 0.58;
+        }
+        return null;
+      };
+      let cur = node;
+      let guard = 0;
+      while (cur && guard < 12) {
+        guard++;
+        const dark = isDarkPaint(cur);
+        if (dark === true) return "#F4F4F5";
+        if (dark === false) return "#18181B";
+        cur = cur.parentId ? (nodes?.[cur.parentId] || docAllNodes?.[cur.parentId]) : null;
+      }
+      return "#18181B";
+    })();
     const baseTextStyle = {
       fontFamily: node.text?.fontFamily || "Inter, sans-serif",
       fontSize: node.text?.fontSize || 14,
-      fontWeight: node.text?.fontWeight || 400,
-      color: node.text?.color || "#18181B",
+      fontWeight: node.text?.fontWeight || (kind === "submit" ? 600 : 400),
+      color: defaultControlColor,
       ...(node.text?.lineHeight ? { lineHeight: node.text.lineHeight } : {}),
       ...(node.text?.letterSpacing ? { letterSpacing: `${node.text.letterSpacing}px` } : {}),
       ...(node.text?.align ? { textAlign: node.text.align } : {}),
@@ -2768,6 +3158,45 @@ function applySafeTransition(styleObj, transitionCss) {
         <button
           type="button"
           disabled={Boolean(inp.disabled)}
+          onClick={
+            isPreviewMode
+              ? (e) => {
+                  e.stopPropagation();
+                  const formEl = e.currentTarget.closest?.("[data-anchor-form='true']");
+                  if (!formEl) return;
+                  const fields = Array.from(formEl.querySelectorAll("input, textarea, select"));
+                  for (const f of fields) {
+                    if (f.required && !String(f.value || "").trim()) {
+                      f.focus?.();
+                      f.reportValidity?.();
+                      return;
+                    }
+                    if (f.type === "email" && f.value && !f.checkValidity?.()) {
+                      f.focus?.();
+                      f.reportValidity?.();
+                      return;
+                    }
+                  }
+                  const msg =
+                    formEl.getAttribute("data-anchor-success") ||
+                    "Thank you! Your submission has been received.";
+                  let note = formEl.querySelector(".anchor-form-success");
+                  if (!note) {
+                    note = document.createElement("div");
+                    note.className = "anchor-form-success";
+                    note.style.cssText =
+                      "margin-top:10px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.12);color:#059669;font-size:13px;font-weight:500;";
+                    formEl.appendChild(note);
+                  }
+                  note.textContent = msg;
+                  for (const f of fields) {
+                    if (f.type === "checkbox" || f.type === "radio") f.checked = false;
+                    else if (f.tagName === "SELECT") f.selectedIndex = 0;
+                    else if (f.type !== "submit" && f.type !== "button") f.value = "";
+                  }
+                }
+              : undefined
+          }
           style={{
             ...baseTextStyle,
             ...innerInteraction,
@@ -2901,6 +3330,7 @@ function applySafeTransition(styleObj, transitionCss) {
     // oval/circle regardless of aspect ratio.
     body = (
       <div
+        id={node.anchorId || undefined}
         data-node-id={node.id}
         {...ellipseInteractiveHandlers}
         style={{
@@ -2914,7 +3344,10 @@ function applySafeTransition(styleObj, transitionCss) {
     );
   } else {
     const children = node.childIds
-      .map((id) => nodes[id] || docAllNodes?.[id])
+      .map((id) => {
+        const c = nodes[id] || docAllNodes?.[id];
+        return c && effectiveBp !== "desktop" ? applyBreakpointOverrides(c, effectiveBp) : c;
+      })
       .filter(Boolean);
 
     let containerProps = {};
@@ -2976,41 +3409,113 @@ function applySafeTransition(styleObj, transitionCss) {
     }
 
     const linkUrl = isPreviewMode ? resolveSafeLinkUrl(node.link?.url) : null;
-    const handleFrameLinkClick = linkUrl
-      ? (e) => {
-          e.stopPropagation();
-          if (linkUrl.startsWith("#page:")) {
-            const targetPageId = linkUrl.slice(6).trim();
-            if (targetPageId) {
-              try {
-                useEditorStore.getState().setActivePage(targetPageId);
-              } catch {}
+    const nodeInteractions = isPreviewMode && Array.isArray(node.interactions) ? node.interactions.filter((it) => it && it.trigger === "click" && it.targetId) : [];
+    const nodeAnim = topLevelAnim;
+
+    const handleFrameLinkClick =
+      linkUrl || nodeInteractions.length > 0
+        ? (e) => {
+            if (nodeInteractions.length > 0) {
+              e.stopPropagation();
+              const triggerEl = e.currentTarget;
+              const scopeRoot = triggerEl?.closest?.("[data-anchor-preview-root]") || document;
+              for (const it of nodeInteractions) {
+                let target = it.targetId ? scopeRoot.querySelector(`[data-node-id="${it.targetId}"]`) : null;
+                if (!target && triggerEl?.nextElementSibling) {
+                  target = triggerEl.nextElementSibling;
+                }
+                if (it.action === "switch_variation" && it.variation) {
+                  try {
+                    useEditorStore.getState().setInstanceVariation?.(it.targetId, it.variation);
+                  } catch {}
+                  continue;
+                }
+                if (!target) continue;
+                const origDisplay = target.getAttribute("data-orig-display") || "flex";
+                if (it.action === "toggle_visibility") {
+                  const isHidden = target.getAttribute("data-anchor-hidden") === "true" || getComputedStyle(target).display === "none";
+                  target.setAttribute("data-anchor-hidden", isHidden ? "false" : "true");
+                  target.style.setProperty("display", isHidden ? origDisplay : "none", "important");
+                  triggerEl?.setAttribute("data-anchor-open", isHidden ? "true" : "false");
+                  triggerEl?.setAttribute("aria-expanded", isHidden ? "true" : "false");
+                } else if (it.action === "show" || it.action === "open_modal") {
+                  target.setAttribute("data-anchor-hidden", "false");
+                  target.style.setProperty("display", origDisplay, "important");
+                  triggerEl?.setAttribute("data-anchor-open", "true");
+                  triggerEl?.setAttribute("aria-expanded", "true");
+                } else if (it.action === "hide" || it.action === "close_modal") {
+                  target.setAttribute("data-anchor-hidden", "true");
+                  target.style.setProperty("display", "none", "important");
+                  triggerEl?.setAttribute("data-anchor-open", "false");
+                  triggerEl?.setAttribute("aria-expanded", "false");
+                }
+              }
             }
-            return;
+            if (!linkUrl) return;
+            e.stopPropagation();
+            if (linkUrl.startsWith("#") && !linkUrl.startsWith("#page:")) {
+              const targetId = (linkUrl.startsWith("#section:") ? linkUrl.slice(9) : linkUrl.slice(1)).trim();
+              if (targetId) {
+                const scopeRoot = e.currentTarget?.closest?.("[data-anchor-preview-root]") || document;
+                const targetEl =
+                  scopeRoot.querySelector(`[id="${targetId}"]`) ||
+                  scopeRoot.querySelector(`[data-node-id="${targetId}"]`) ||
+                  document.getElementById(targetId);
+                if (targetEl) targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+              return;
+            }
+            if (linkUrl.startsWith("#page:")) {
+              const targetPageId = linkUrl.slice(6).trim();
+              if (targetPageId) {
+                try {
+                  useEditorStore.getState().setActivePage(targetPageId);
+                } catch {}
+              }
+              return;
+            }
+            if (node.link?.target === "_self") {
+              window.location.assign(linkUrl);
+            } else {
+              window.open(linkUrl, "_blank", "noopener,noreferrer");
+            }
           }
-          if (node.link?.target === "_self") {
-            window.location.assign(linkUrl);
-          } else {
-            window.open(linkUrl, "_blank", "noopener,noreferrer");
-          }
-        }
-      : undefined;
+        : undefined;
 
     const hasGroupHoverChildren =
       (isPreviewMode || !activeComponentId) &&
       subtreeIds(nodes, rawNode.id).some((sid) => {
         if (sid === rawNode.id) return false;
         const sn = nodes[sid];
-        return (
-          (sn?.states?.hover?.enabled && sn.states.hover.trigger === "parent") ||
-          (sn?.states?.pressed?.enabled && sn.states.pressed.trigger === "parent")
-        );
+        const hGroup = sn?.states?.hover?.enabled && sn.states.hover.trigger === "parent";
+        const pGroup = sn?.states?.pressed?.enabled && sn.states.pressed.trigger === "parent";
+        if (!hGroup && !pGroup) return false;
+        const hTarget = sn?.states?.hover?.groupId;
+        const pTarget = sn?.states?.pressed?.groupId;
+        if (hTarget || pTarget) {
+          return hTarget === rawNode.id || pTarget === rawNode.id;
+        }
+        return true;
       });
     const hasInteractiveState = allowMouseState && (hasInteractiveVariant || hasNodeStates || hasGroupHoverChildren);
 
     const innerFrameBody = (
       <div
+        ref={previewNodeRef}
+        id={node.anchorId || undefined}
         data-node-id={node.id}
+        data-anchor-anim={nodeAnim ? nodeAnim.preset : undefined}
+        data-anchor-trigger={nodeAnim ? nodeAnim.trigger : undefined}
+        data-anchor-once={nodeAnim ? String(nodeAnim.once) : undefined}
+        data-anchor-interactions={nodeInteractions.length > 0 ? "preview" : undefined}
+        data-orig-display={containerProps.display || "flex"}
+        data-anchor-hidden={isPreviewMode && isNodeHidden ? "true" : undefined}
+        data-anchor-form={node.tag === "form" ? "true" : undefined}
+        data-anchor-success={
+          node.tag === "form"
+            ? node.formConfig?.successMessage || "Thank you! Your submission has been received."
+            : undefined
+        }
         onClick={handleFrameLinkClick}
         onMouseEnter={hasInteractiveState ? () => setInstanceHovered(true) : undefined}
         onMouseLeave={
@@ -3028,8 +3533,28 @@ function applySafeTransition(styleObj, transitionCss) {
           ...frameRawProps,
           ...fillProps(node, tokens, assets),
           ...frameBgOverrides,
+          ...(nodeAnim
+            ? {
+                "--anchor-anim-name": `anchor-${nodeAnim.preset}`,
+                "--anchor-anim-dur": `${nodeAnim.duration}ms`,
+                "--anchor-anim-ease": nodeAnim.easing,
+                "--anchor-anim-delay": `${nodeAnim.delay}ms`,
+              }
+            : {}),
           ...containerProps,
-          ...(linkUrl || (isPreviewMode && isInsideLink)
+          ...(effectiveBp === "phone" && node.layout?.mode === "flex" && node.layout?.direction === "row" && node.animation?.preset !== "marquee"
+            ? node.responsive?.stackOnMobile
+              ? { flexDirection: "column", alignItems: "stretch" }
+              : node.bpOverrides?.phone?.layout?.wrap === undefined
+                ? { flexWrap: "wrap" }
+                : {}
+            : {}),
+          ...(isRootFrame && bpWidthCap ? { width: `${bpRootW.px}px`, maxWidth: `${bpRootW.px}px`, minWidth: 0, overflowX: "clip", boxSizing: "border-box" } : {}),
+          ...(bpWidthCap && !isRootFrame ? { maxWidth: "100%", minWidth: 0, boxSizing: "border-box" } : {}),
+          ...(node.animation?.enabled !== false && node.animation?.preset === "marquee"
+            ? { overflowX: "clip", overflowY: "visible", maxWidth: "100%" }
+            : {}),
+          ...(linkUrl || (isPreviewMode && (isInsideLink || nodeInteractions.length > 0))
             ? { cursor: "pointer" }
             : {}),
           ...(isNodeHidden ? { display: "none" } : {}),
@@ -3063,6 +3588,7 @@ function applySafeTransition(styleObj, transitionCss) {
                 assets={assets}
                 flexCtx={childCtx.get(child.id) ?? null}
                 zIndexOverride={idx + 1}
+                inheritedBp={effectiveBp}
               />
             );
           });

@@ -19,7 +19,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ANIMATION_EASINGS,
+  ANIMATION_PRESETS,
+  ANIMATION_TRIGGERS,
+  INTERACTION_ACTIONS,
+  SEMANTIC_TAGS,
+  normalizeAnimation,
+} from "@/lib/website-runtime";
+import { applyBreakpointOverrides } from "@/lib/breakpoints";
+import {
   FILTER_DEFS,
+  PATTERN_TYPES,
   defaultFilters,
   defaultShadow,
   getToken,
@@ -103,6 +113,7 @@ import {
   Copy,
   Link2,
   Play,
+  Search,
 } from "lucide-react";
 import { ScrubbableNumberInput, startScrubbing } from "./ScrubbableNumberInput";
 import { ColorOpacityInput } from "./ColorOpacityInput";
@@ -1136,6 +1147,39 @@ function FillLayerItem({
           >
             <ImageIcon size={12} />
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (fill.kind !== "pattern") {
+                onUpdate({
+                  ...fill,
+                  kind: "pattern",
+                  patternType: fill.patternType || "dots",
+                  color: fill.color || "#FFFFFF",
+                  alpha: fill.alpha != null && fill.alpha < 1 ? fill.alpha : 0.16,
+                  patternSize: fill.patternSize ?? 1.2,
+                  patternSpacing: fill.patternSpacing ?? 24,
+                });
+              }
+            }}
+            className={`flex h-6 w-7 items-center justify-center rounded-[var(--radius-sm)] transition-colors cursor-pointer ${fill.kind === "pattern"
+              ? "bg-[var(--surface-content)] text-[var(--text-1)] shadow-2xs font-semibold"
+              : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+              }`}
+            title="Pattern / Noise fill"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+              <circle cx="2" cy="2" r="1" />
+              <circle cx="6" cy="2" r="1" />
+              <circle cx="10" cy="2" r="1" />
+              <circle cx="2" cy="6" r="1" />
+              <circle cx="6" cy="6" r="1" />
+              <circle cx="10" cy="6" r="1" />
+              <circle cx="2" cy="10" r="1" />
+              <circle cx="6" cy="10" r="1" />
+              <circle cx="10" cy="10" r="1" />
+            </svg>
+          </button>
         </div>
 
         {/* Action icons: Invert (gradient only), Droplet, Eye, Minus */}
@@ -1217,6 +1261,97 @@ function FillLayerItem({
             })
           }
         />
+      )}
+
+      {/* Pattern / Noise Fill controls */}
+      {fill.kind === "pattern" && (
+        <div className="flex flex-col gap-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2 items-center">
+            <span className="text-[11px] font-medium text-[var(--text-2)]">Pattern</span>
+            <select
+              value={fill.patternType || "dots"}
+              onChange={(e) => onUpdate({ ...fill, kind: "pattern", patternType: e.target.value })}
+              className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+            >
+              {PATTERN_TYPES.map((pt) => (
+                <option key={pt.id} value={pt.id}>{pt.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {(fill.patternType || "dots") !== "noise" && (
+            <div className="grid grid-cols-2 gap-2 items-center">
+              <span className="text-[11px] font-medium text-[var(--text-2)]">Color</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={toHexInput(fill.color || "#FFFFFF")}
+                  onChange={(e) => onUpdate({ ...fill, color: e.target.value })}
+                  className="h-6 w-7 rounded border border-[var(--line)] bg-transparent cursor-pointer p-0"
+                />
+                <input
+                  type="text"
+                  value={fill.color || "#FFFFFF"}
+                  onChange={(e) => onUpdate({ ...fill, color: e.target.value })}
+                  className="h-7 flex-1 min-w-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] px-1.5 text-[11px] font-mono text-[var(--text-1)] outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-2)] font-medium">Opacity</span>
+              <span className="text-[var(--text-1)] font-mono">{Math.round((fill.alpha ?? 0.16) * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round((fill.alpha ?? 0.16) * 100)}
+              onChange={(e) => onUpdate({ ...fill, alpha: Number(e.target.value) / 100 })}
+              className="w-full accent-[var(--accent)] cursor-pointer"
+            />
+          </div>
+
+          {(fill.patternType || "dots") !== "noise" && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-2)] font-medium">
+                  {fill.patternType === "dots" ? "Dot Size" : "Thickness"}
+                </span>
+                <span className="text-[var(--text-1)] font-mono">{fill.patternSize ?? 1.2}px</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={8}
+                step={0.5}
+                value={fill.patternSize ?? 1.2}
+                onChange={(e) => onUpdate({ ...fill, patternSize: Number(e.target.value) })}
+                className="w-full accent-[var(--accent)] cursor-pointer"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-2)] font-medium">
+                {fill.patternType === "noise" ? "Grain Scale" : "Spacing"}
+              </span>
+              <span className="text-[var(--text-1)] font-mono">{fill.patternSpacing ?? 24}px</span>
+            </div>
+            <input
+              type="range"
+              min={6}
+              max={80}
+              step={2}
+              value={fill.patternSpacing ?? 24}
+              onChange={(e) => onUpdate({ ...fill, patternSpacing: Number(e.target.value) })}
+              className="w-full accent-[var(--accent)] cursor-pointer"
+            />
+          </div>
+        </div>
       )}
 
       {/* Gradient Fill controls */}
@@ -4292,7 +4427,192 @@ function InputColorRow({ label, value, defaultValue = "#18181B", tokens = [], on
   );
 }
 
+function SelectDropdownCustomizer({ inp, tokens = [], patchInput }) {
+  const opts = Array.isArray(inp.options) && inp.options.length > 0 ? inp.options : ["Option 1", "Option 2", "Option 3"];
+  const iconMap = inp.optionIcons && typeof inp.optionIcons === "object" ? inp.optionIcons : {};
+  const iconPos = inp.optionIconPosition === "right" ? "right" : "left";
+
+  const setOptionLabel = (idx, nextLabel) => {
+    const prevLabel = opts[idx];
+    const nextOpts = opts.map((o, i) => (i === idx ? nextLabel : o));
+    const nextIcons = { ...iconMap };
+    if (prevLabel && nextIcons[prevLabel] && prevLabel !== nextLabel) {
+      nextIcons[nextLabel] = nextIcons[prevLabel];
+      delete nextIcons[prevLabel];
+    }
+    patchInput({ options: nextOpts, optionIcons: nextIcons });
+  };
+
+  const setOptionIcon = (idx, svg) => {
+    const key = opts[idx] || String(idx);
+    const nextIcons = { ...iconMap };
+    if (svg) {
+      nextIcons[key] = svg;
+    } else {
+      delete nextIcons[key];
+      delete nextIcons[String(idx)];
+    }
+    patchInput({ optionIcons: nextIcons });
+  };
+
+  const removeOption = (idx) => {
+    const key = opts[idx];
+    const nextOpts = opts.filter((_, i) => i !== idx);
+    const nextIcons = { ...iconMap };
+    delete nextIcons[key];
+    delete nextIcons[String(idx)];
+    patchInput({ options: nextOpts, optionIcons: nextIcons });
+  };
+
+  const addOption = () => {
+    patchInput({ options: [...opts, `Option ${opts.length + 1}`] });
+  };
+
+  const colorField = (label, key, fallback) => (
+    <InputColorRow
+      label={label}
+      value={inp[key] || ""}
+      defaultValue={fallback}
+      tokens={tokens}
+      onChange={(val) => patchInput({ [key]: val })}
+      onClear={() => patchInput({ [key]: "" })}
+    />
+  );
+
+  return (
+    <div className="flex flex-col gap-2.5 pt-1">
+      {/* Dropdown Menu Styling */}
+      <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-content)] p-2 flex flex-col gap-2">
+        <span className="text-[10.5px] font-semibold text-[var(--text-1)]">Dropdown Menu Style</span>
+        {colorField("Menu BG", "menuBg", "#11141D")}
+        {colorField("Menu Text", "menuTextColor", "#F4F4F5")}
+        {colorField("Menu Border", "menuBorderColor", "#2A3142")}
+        {colorField("Hover BG", "menuHoverBg", "#4F46E5")}
+        {colorField("Option Icon", "optionIconColor", "#A5B4FC")}
+        <div className="flex flex-col gap-1.5 pt-0.5">
+          <span className="text-[11px] font-medium text-[var(--text-2)]">Menu Radius</span>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 flex items-center">
+              <input
+                type="range"
+                min={0}
+                max={40}
+                value={Math.min(40, Math.max(0, Number(inp.menuRadius ?? 12)))}
+                onChange={(e) => patchInput({ menuRadius: Number(e.target.value) })}
+                className="w-full min-w-0 h-2.5 bg-neutral-200 dark:bg-neutral-700 rounded-full appearance-none cursor-pointer accent-white dark:accent-neutral-200 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-neutral-300 dark:[&::-webkit-slider-thumb]:border-neutral-600"
+              />
+            </div>
+            <div className="relative flex w-[62px] shrink-0 items-center justify-between h-[30px] px-2 rounded-lg border border-[var(--line)] hover:border-[var(--line-strong)] bg-[var(--surface-content)] text-xs text-[var(--text-1)] transition-all">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={String(inp.menuRadius ?? 12)}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(/[^0-9]/g, "");
+                  patchInput({ menuRadius: raw === "" ? 0 : Math.min(40, parseInt(raw, 10)) });
+                }}
+                className="w-8 bg-transparent text-xs text-[var(--text-1)] outline-none"
+              />
+              <ChevronDown size={11} className="shrink-0 text-[var(--text-3)] pointer-events-none" />
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[10.5px] text-[var(--text-2)]">Icon Position</span>
+          <div className="flex rounded bg-[var(--surface-hover)] p-0.5 text-[10px]">
+            {["left", "right"].map((pos) => (
+              <button
+                key={pos}
+                type="button"
+                onClick={() => patchInput({ optionIconPosition: pos })}
+                className={`px-2 py-0.5 rounded capitalize cursor-pointer ${
+                  iconPos === pos
+                    ? "bg-[var(--surface-content)] text-[var(--text-1)] font-medium shadow-2xs"
+                    : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {pos}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Options with SVG Icon Picker */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium text-[var(--text-2)]">Options</span>
+          <button
+            type="button"
+            onClick={addOption}
+            className="text-[10.5px] font-medium text-[var(--accent)] hover:underline flex items-center gap-0.5 cursor-pointer"
+          >
+            <Plus size={11} /> Add
+          </button>
+        </div>
+
+        {opts.map((opt, idx) => {
+          const icSvg = iconMap[opt] || iconMap[String(idx)] || "";
+          return (
+            <div key={idx} className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent("canvastool:open-add-svg-modal", {
+                      detail: {
+                        onSelect: (svg) => setOptionIcon(idx, svg),
+                      },
+                    }),
+                  );
+                }}
+                title={icSvg ? "Change SVG icon (opens SVG Library)" : "Choose SVG icon (opens SVG Library)"}
+                className={`h-7 w-7 shrink-0 rounded border flex items-center justify-center cursor-pointer transition-colors ${
+                  icSvg
+                    ? "border-[var(--accent)] bg-indigo-500/10 text-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {icSvg ? (
+                  <span className="w-3.5 h-3.5 flex items-center justify-center [&>svg]:w-3.5 [&>svg]:h-3.5" dangerouslySetInnerHTML={{ __html: icSvg }} />
+                ) : (
+                  <Plus size={11} />
+                )}
+              </button>
+              <input
+                type="text"
+                value={opt}
+                onChange={(e) => setOptionLabel(idx, e.target.value)}
+                className="h-7 flex-1 min-w-0 rounded border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
+              />
+              {icSvg && (
+                <button
+                  type="button"
+                  onClick={() => setOptionIcon(idx, "")}
+                  className="h-7 w-5 shrink-0 flex items-center justify-center text-[var(--text-2)] hover:text-amber-500 cursor-pointer"
+                  title="Remove icon"
+                >
+                  <X size={11} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => removeOption(idx)}
+                className="h-7 w-6 shrink-0 flex items-center justify-center text-[var(--text-2)] hover:text-red-500 cursor-pointer"
+                title="Remove option"
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
+  const [open, setOpen] = useState(true);
   const inp = node?.input && typeof node.input === "object" ? node.input : {};
   const kind = inp.kind || "text";
   const patchInput = (patch) =>
@@ -4316,14 +4636,22 @@ function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
   const showChecked = kind === "checkbox" || kind === "switch";
 
   return (
-    <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
-      <div className="flex h-9 items-center justify-between">
-        <span className="text-xs font-semibold text-[var(--text-1)]">Input Settings</span>
+    <div className="border-b border-[var(--line)] pb-2.5 mb-3 select-none">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-9 w-full items-center justify-between cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-1)]">
+          <ChevronDown size={13} className={`text-[var(--text-2)] transition-transform ${open ? "" : "-rotate-90"}`} />
+          <span>Input Settings</span>
+        </span>
         <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--surface-content)] border border-[var(--line)] text-[var(--text-2)]">
           {kind}
         </span>
-      </div>
+      </button>
 
+      {open && (
       <div className="flex flex-col gap-2 pt-1">
         <div className="grid grid-cols-12 items-center gap-2">
           <span className="col-span-4 text-[11px] text-[var(--text-2)]">Type</span>
@@ -4390,7 +4718,9 @@ function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
           />
         </div>
 
-        {showOptions && (
+        {showOptions && kind === "select" ? (
+          <SelectDropdownCustomizer inp={inp} tokens={tokens} patchInput={patchInput} />
+        ) : showOptions ? (
           <div className="grid grid-cols-12 items-start gap-2">
             <span className="col-span-4 pt-1.5 text-[11px] text-[var(--text-2)]">Options</span>
             <textarea
@@ -4408,7 +4738,7 @@ function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
               className="col-span-8 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 py-1 text-[11px] text-[var(--text-1)] outline-none focus:border-[#146EE6]"
             />
           </div>
-        )}
+        ) : null}
 
         {showMinMax && (
           <div className="grid grid-cols-3 gap-1.5 pt-0.5">
@@ -4546,7 +4876,648 @@ function InputSection({ node, tokens = [], patchNode, patchNodeText }) {
           )}
         </div>
       </div>
+      )}
     </div>
+  );
+}
+
+function TargetLayerPicker({ value, onChange, nodes = [], onJump }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState("all"); // "all" | "hidden" | "components"
+  const wrapRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    const t = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const selected = useMemo(() => nodes.find((n) => n.id === value) || null, [nodes, value]);
+  const hiddenCount = useMemo(() => nodes.filter((n) => n.hidden || n.visible === false).length, [nodes]);
+  const isCompNode = (n) =>
+    n.type === "instance" ||
+    n.type === "component_instance" ||
+    Boolean(n.componentId || n.masterId || n.instanceOf || n.isComponent);
+  const compCount = useMemo(() => nodes.filter(isCompNode).length, [nodes]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return nodes
+      .filter((n) => {
+        if (tab === "hidden" && !(n.hidden || n.visible === false)) return false;
+        if (tab === "components" && !isCompNode(n)) return false;
+        if (!q) return true;
+        return (
+          String(n.name || "").toLowerCase().includes(q) ||
+          String(n.id || "").toLowerCase().includes(q) ||
+          String(n.anchorId || "").toLowerCase().includes(q) ||
+          String(n.type || "").toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const ah = a.hidden || a.visible === false ? 1 : 0;
+        const bh = b.hidden || b.visible === false ? 1 : 0;
+        if (ah !== bh) return bh - ah; // surface hidden menus/drawers first
+        return String(a.name || a.type || "").localeCompare(String(b.name || b.type || ""));
+      })
+      .slice(0, 80);
+  }, [nodes, query, tab]);
+
+  const isMissing = Boolean(value) && !selected;
+
+  return (
+    <div ref={wrapRef} className="relative flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`h-7 flex-1 min-w-0 rounded border px-2 text-xs flex items-center justify-between gap-1.5 outline-none cursor-pointer transition-colors ${
+          isMissing
+            ? "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+            : "border-[var(--line)] bg-[var(--surface-panel)] text-[var(--text-1)] hover:border-[var(--accent)]"
+        }`}
+        title={selected ? `${selected.name || selected.type} (${selected.id})` : value || "Select target layer"}
+      >
+        <span className="flex items-center gap-1.5 min-w-0 truncate">
+          {selected && (selected.hidden || selected.visible === false) && (
+            <EyeOff size={11} className="shrink-0 text-amber-500" />
+          )}
+          <span className="truncate">
+            {selected
+              ? selected.name || selected.type
+              : isMissing
+                ? `Missing: ${value}`
+                : "Select target layer…"}
+          </span>
+        </span>
+        <ChevronDown size={12} className={`shrink-0 opacity-60 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {selected && onJump && (
+        <button
+          type="button"
+          onClick={() => onJump(selected.id)}
+          className="h-7 w-7 shrink-0 rounded border border-[var(--line)] bg-[var(--surface-panel)] flex items-center justify-center text-[var(--text-2)] hover:text-[var(--accent)] hover:border-[var(--accent)] cursor-pointer"
+          title={`Select "${selected.name || selected.type}" on canvas`}
+        >
+          <Eye size={12} />
+        </button>
+      )}
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-[10020] rounded-xl border border-[var(--line)] bg-[var(--surface-content)] shadow-2xl p-1.5 flex flex-col gap-1.5 min-w-[230px]">
+          <div className="relative flex items-center">
+            <Search size={12} className="absolute left-2 text-[var(--text-2)] pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search layer, #id, or type…"
+              className="h-7 w-full rounded-lg border border-[var(--line)] bg-[var(--surface-panel)] pl-6 pr-6 text-[11.5px] text-[var(--text-1)] placeholder-[var(--text-2)] outline-none focus:border-[var(--accent)]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute right-1.5 text-[var(--text-2)] hover:text-[var(--text-1)] cursor-pointer"
+              >
+                <X size={11} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 text-[10px]">
+            {[
+              { id: "all", label: `All (${nodes.length})` },
+              { id: "hidden", label: `Hidden (${hiddenCount})` },
+              { id: "components", label: `Comp (${compCount})` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-1.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                  tab === t.id
+                    ? "bg-[var(--accent)] text-white font-medium"
+                    : "bg-[var(--surface-panel)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-52 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
+            {filtered.length === 0 ? (
+              <div className="py-4 text-center text-[11px] text-[var(--text-2)]">No matching layers</div>
+            ) : (
+              filtered.map((pn) => {
+                const isHid = pn.hidden || pn.visible === false;
+                const isActive = pn.id === value;
+                return (
+                  <button
+                    key={pn.id}
+                    type="button"
+                    onClick={() => {
+                      onChange(pn.id);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className={`w-full rounded-lg px-2 py-1.5 text-left flex items-center justify-between gap-2 text-[11.5px] cursor-pointer transition-colors ${
+                      isActive
+                        ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 font-medium"
+                        : "text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+                    }`}
+                  >
+                    <span className="flex flex-col min-w-0">
+                      <span className="flex items-center gap-1.5 truncate">
+                        {isHid && <EyeOff size={10} className="shrink-0 text-amber-500" />}
+                        <span className="truncate">{pn.name || pn.type}</span>
+                      </span>
+                      <span className="text-[9.5px] text-[var(--text-2)] font-mono truncate">
+                        {pn.type}
+                        {pn.anchorId ? ` · #${pn.anchorId}` : ` · ${pn.id.slice(-6)}`}
+                        {isHid ? " · hidden" : ""}
+                      </span>
+                    </span>
+                    {isActive && <Check size={12} className="shrink-0 text-indigo-500" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WebsiteFeaturesSection({ node, doc, patchNode }) {
+  const isFrame = node?.type === "frame";
+  const anim = node?.animation && typeof node.animation === "object" ? node.animation : null;
+  const interactions = Array.isArray(node?.interactions) ? node.interactions : [];
+  const responsive = node?.responsive && typeof node.responsive === "object" ? node.responsive : {};
+  const formConfig = node?.formConfig && typeof node.formConfig === "object" ? node.formConfig : {};
+
+  const [openAnim, setOpenAnim] = useState(Boolean(anim?.enabled));
+  const [openInter, setOpenInter] = useState(interactions.length > 0);
+  const [openResp, setOpenResp] = useState(Boolean(responsive.stackOnMobile || responsive.hideOnMobile || responsive.hideOnDesktop || node?.tag));
+
+  useEffect(() => {
+    setOpenAnim(Boolean(node?.animation?.enabled));
+    setOpenInter(Array.isArray(node?.interactions) && node.interactions.length > 0);
+    setOpenResp(Boolean(node?.responsive?.stackOnMobile || node?.responsive?.hideOnMobile || node?.responsive?.hideOnDesktop || (node?.tag && node.tag !== "div")));
+  }, [node?.id]);
+
+  const activePageId = useEditorStore((s) => s.activePageId);
+  const activeComponentId = useEditorStore((s) => s.activeComponentId);
+  const pageNodes = useMemo(() => {
+    if (!doc?.nodes) return [];
+    let roots = [];
+    if (activeComponentId) {
+      const comp = (doc.components || []).find((c) => c.id === activeComponentId);
+      if (comp) {
+        if (comp.rootNodeId) roots = [comp.rootNodeId];
+        else if (Array.isArray(comp.rootNodeIds)) roots = comp.rootNodeIds;
+        else if (comp.masterNodeId) roots = [comp.masterNodeId];
+      }
+    } else {
+      const page = doc.pages?.find((p) => p.id === activePageId) || doc.pages?.[0];
+      roots = Array.isArray(page?.rootNodeIds) ? page.rootNodeIds : [];
+    }
+    if (!roots.length) return [];
+    const seen = new Set();
+    const out = [];
+    const walk = (id) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const n = doc.nodes[id];
+      if (!n) return;
+      if (n.id !== node?.id) out.push(n);
+      if (Array.isArray(n.childIds)) {
+        for (const cid of n.childIds) walk(cid);
+      }
+    };
+    for (const rid of roots) walk(rid);
+    return out;
+  }, [doc?.nodes, doc?.pages, doc?.components, activePageId, activeComponentId, node?.id]);
+  const setSelection = useEditorStore((s) => s.setSelection);
+
+  const updateAnim = (patch) => {
+    const base = normalizeAnimation({ ...(anim || {}), ...patch });
+    patchNode(node.id, { animation: base });
+  };
+
+  const addInteraction = () => {
+    const next = [
+      ...interactions,
+      {
+        id: `int_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        trigger: "click",
+        action: "toggle_visibility",
+        targetId: pageNodes[0]?.id || "",
+      },
+    ];
+    patchNode(node.id, { interactions: next });
+    setOpenInter(true);
+  };
+
+  const updateInteraction = (idx, patch) => {
+    const next = interactions.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+    patchNode(node.id, { interactions: next });
+  };
+
+  const removeInteraction = (idx) => {
+    patchNode(node.id, { interactions: interactions.filter((_, i) => i !== idx) });
+  };
+
+  const updateResponsive = (patch) => {
+    patchNode(node.id, { responsive: { ...responsive, ...patch } });
+  };
+
+  return (
+    <>
+      {/* ------------------------------------------------ Element / Section Anchor ID */}
+      <div className="border-b border-[var(--line)] pb-2.5 select-none">
+        <div className="flex h-8 items-center justify-between text-xs">
+          <span className="font-medium text-[var(--text-1)]">ID</span>
+          {node?.anchorId && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  navigator.clipboard?.writeText(`#${node.anchorId}`);
+                } catch {}
+              }}
+              className="text-[10.5px] font-mono text-[var(--accent)] hover:underline cursor-pointer"
+              title="Copy #anchor link"
+            >
+              #{node.anchorId}
+            </button>
+          )}
+        </div>
+        <input
+          type="text"
+          placeholder="e.g. features, faq, contact"
+          value={node?.anchorId || ""}
+          onChange={(e) => {
+            const clean = e.target.value
+              .replace(/^#+/, "")
+              .replace(/\s+/g, "-")
+              .replace(/[^a-zA-Z0-9_-]/g, "");
+            patchNode(node.id, { anchorId: clean || undefined });
+          }}
+          className="h-7 w-full rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs font-mono text-[var(--text-1)] placeholder-[var(--text-2)] focus:outline-none focus:border-[var(--accent)]"
+        />
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <span className="text-[11px] font-medium text-[var(--text-2)]">Z-Index</span>
+          <input
+            type="number"
+            step={1}
+            value={node.zIndex ?? ""}
+            onChange={(e) => {
+              const raw = e.target.value.trim();
+              patchNode(node.id, { zIndex: raw === "" ? null : Math.round(Number(raw) || 0) });
+            }}
+            placeholder="auto"
+            className="h-7 w-24 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs font-mono text-[var(--text-1)] placeholder-[var(--text-2)] text-right focus:outline-none focus:border-[var(--accent)]"
+          />
+        </div>
+      </div>
+
+      {/* ------------------------------------------------ Animation (CSS / Scroll Reveal) */}
+      <div className="border-b border-[var(--line)] pb-2.5 select-none">
+        <div className="flex h-9 items-center justify-between text-xs">
+          <button
+            type="button"
+            onClick={() => setOpenAnim((v) => !v)}
+            className="flex items-center gap-1.5 font-medium text-[var(--text-1)] cursor-pointer"
+          >
+            <span>Animation</span>
+            {anim?.enabled && (
+              <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            )}
+          </button>
+          <div className="flex items-center gap-1">
+            {anim?.enabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  patchNode(node.id, { animation: null });
+                  setOpenAnim(false);
+                }}
+                className="rounded px-1.5 py-0.5 text-[10.5px] text-[var(--text-2)] hover:text-red-500 hover:bg-[var(--surface-hover)] cursor-pointer"
+                title="Remove animation"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!anim?.enabled) {
+                  updateAnim({ enabled: true, trigger: "scroll", preset: "fade-up", duration: 650, delay: 0, once: true });
+                  setOpenAnim(true);
+                } else {
+                  setOpenAnim((v) => !v);
+                }
+              }}
+              className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              title={anim?.enabled ? "Toggle animation controls" : "Add animation"}
+            >
+              {openAnim ? <Minus size={13} /> : <Plus size={13} />}
+            </button>
+          </div>
+        </div>
+
+        {openAnim && (
+          <div className="flex flex-col gap-2 mt-1">
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                Trigger
+                <select
+                  value={anim?.trigger || "scroll"}
+                  onChange={(e) => updateAnim({ enabled: true, trigger: e.target.value })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                >
+                  {ANIMATION_TRIGGERS.map((t) => (
+                    <option key={t.id} value={t.id}>{t.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                Preset
+                <select
+                  value={anim?.preset || "fade-up"}
+                  onChange={(e) => updateAnim({ enabled: true, preset: e.target.value })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                >
+                  {ANIMATION_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {anim?.trigger === "parallax" ? (
+              <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                Parallax Speed (-1.5 to 1.5)
+                <input
+                  type="number"
+                  min={-1.5}
+                  max={1.5}
+                  step={0.05}
+                  value={anim?.speed ?? 0.35}
+                  onChange={(e) => updateAnim({ enabled: true, speed: Math.max(-1.5, Math.min(1.5, Number(e.target.value) || 0)) })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                />
+              </label>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                    Duration (ms)
+                    <input
+                      type="number"
+                      min={80}
+                      max={300000}
+                      step={50}
+                      value={anim?.duration ?? 650}
+                      onChange={(e) => updateAnim({ enabled: true, duration: Number(e.target.value) || 650 })}
+                      className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                    Delay (ms)
+                    <input
+                      type="number"
+                      min={0}
+                      max={5000}
+                      step={50}
+                      value={anim?.delay ?? 0}
+                      onChange={(e) => updateAnim({ enabled: true, delay: Math.max(0, Number(e.target.value) || 0) })}
+                      className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                    />
+                  </label>
+                </div>
+
+                {anim?.preset === "marquee" && (
+                  <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                    Direction
+                    <select
+                      value={anim?.direction || "rtl"}
+                      onChange={(e) => updateAnim({ enabled: true, direction: e.target.value })}
+                      className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                    >
+                      <option value="rtl">Right to Left (←)</option>
+                      <option value="ltr">Left to Right (→)</option>
+                    </select>
+                  </label>
+                )}
+
+                <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                  Easing
+                  <select
+                    value={anim?.easing || ANIMATION_EASINGS[0].id}
+                    onChange={(e) => updateAnim({ enabled: true, easing: e.target.value })}
+                    className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                  >
+                    {ANIMATION_EASINGS.map((es) => (
+                      <option key={es.id} value={es.id}>{es.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+
+            {anim?.trigger !== "loop" && anim?.trigger !== "parallax" && (
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={anim?.once !== false}
+                  onChange={(e) => updateAnim({ enabled: true, once: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+                <span>Play once when scrolled into view</span>
+              </label>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ------------------------------------------------ Interactions (On Click) */}
+      <div className="border-b border-[var(--line)] pb-2.5 select-none">
+        <div className="flex h-9 items-center justify-between text-xs">
+          <button
+            type="button"
+            onClick={() => setOpenInter((v) => !v)}
+            className="flex items-center gap-1.5 font-medium text-[var(--text-1)] cursor-pointer"
+          >
+            <span>Interactions</span>
+            {interactions.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-indigo-500/15 text-indigo-500 text-[10px] font-semibold">
+                {interactions.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={addInteraction}
+            className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            title="Add click interaction"
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+
+        {openInter && interactions.length > 0 && (
+          <div className="flex flex-col gap-2 mt-1">
+            {interactions.map((it, idx) => (
+              <div key={it.id || idx} className="rounded-lg border border-[var(--line)] bg-[var(--surface-content)] p-2 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10.5px] font-medium text-[var(--text-2)]">On Click</span>
+                  <button
+                    type="button"
+                    onClick={() => removeInteraction(idx)}
+                    className="text-[var(--text-2)] hover:text-red-500 cursor-pointer"
+                    title="Remove interaction"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+                <select
+                  value={it.action || "toggle_visibility"}
+                  onChange={(e) => updateInteraction(idx, { action: e.target.value })}
+                  className="h-7 rounded border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                >
+                  {INTERACTION_ACTIONS.map((ac) => (
+                    <option key={ac.id} value={ac.id}>{ac.label}</option>
+                  ))}
+                </select>
+                <TargetLayerPicker
+                  value={it.targetId || ""}
+                  onChange={(nextId) => updateInteraction(idx, { targetId: nextId })}
+                  nodes={pageNodes}
+                  onJump={(targetId) => setSelection?.([targetId])}
+                />
+                {it.action === "switch_variation" && (
+                  <input
+                    type="text"
+                    placeholder="Variation name (e.g. V2)"
+                    value={it.variation || ""}
+                    onChange={(e) => updateInteraction(idx, { variation: e.target.value })}
+                    className="h-7 rounded border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-xs text-[var(--text-1)] outline-none"
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ------------------------------------------------ HTML Tag, Form & Mobile Export */}
+      {isFrame && (
+        <div className="border-b border-[var(--line)] pb-2.5 select-none">
+          <div className="flex h-9 items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={() => setOpenResp((v) => !v)}
+              className="flex items-center gap-1.5 font-medium text-[var(--text-1)] cursor-pointer"
+            >
+              <span>Web & Mobile</span>
+              {((node.tag && node.tag !== "div") || responsive.stackOnMobile || responsive.hideOnMobile || responsive.hideOnDesktop) && (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenResp((v) => !v)}
+              className="w-6 h-6 rounded flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              {openResp ? <Minus size={13} /> : <Plus size={13} />}
+            </button>
+          </div>
+
+          {openResp && (
+            <div className="flex flex-col gap-2 mt-1">
+              <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
+                HTML Tag
+                <select
+                  value={node.tag || "div"}
+                  onChange={(e) => patchNode(node.id, { tag: e.target.value === "div" ? undefined : e.target.value })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                >
+                  {SEMANTIC_TAGS.map((t) => (
+                    <option key={t} value={t}>&lt;{t}&gt;</option>
+                  ))}
+                </select>
+              </label>
+
+              {node.tag === "form" && (
+                <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-content)] p-2 flex flex-col gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Formspree / Webhook URL (optional)"
+                    value={formConfig.actionUrl || ""}
+                    onChange={(e) => patchNode(node.id, { formConfig: { ...formConfig, actionUrl: e.target.value } })}
+                    className="h-7 rounded border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-xs text-[var(--text-1)] outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Success message"
+                    value={formConfig.successMessage || ""}
+                    onChange={(e) => patchNode(node.id, { formConfig: { ...formConfig, successMessage: e.target.value } })}
+                    className="h-7 rounded border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-xs text-[var(--text-1)] outline-none"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(responsive.stackOnMobile)}
+                  onChange={(e) => updateResponsive({ stackOnMobile: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+                <span>Stack row on mobile (&le;768px)</span>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(responsive.hideOnMobile)}
+                  onChange={(e) => updateResponsive({ hideOnMobile: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+                <span>Hide on mobile (&le;768px)</span>
+              </label>
+              <label className="flex items-center gap-2 text-[11px] text-[var(--text-2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(responsive.hideOnDesktop)}
+                  onChange={(e) => updateResponsive({ hideOnDesktop: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+                <span>Hide on desktop (&gt;768px)</span>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -8290,6 +9261,9 @@ function TransitionEffectSection({
   showGroupTrigger = false,
   groupTrigger = false,
   onToggleGroupTrigger = null,
+  groupId = "",
+  groupAncestors = [],
+  onChangeGroupId = null,
 }) {
   const tr = transition || {
     duration: stateKey === "pressed" ? 140 : 220,
@@ -8477,17 +9451,36 @@ function TransitionEffectSection({
         )}
 
         {showGroupTrigger && onToggleGroupTrigger && (
-          <label className="flex items-center justify-between pt-1 cursor-pointer">
-            <span className="text-[11px] text-[var(--text-2)]">
-              Trigger on parent hover (Group)
-            </span>
-            <input
-              type="checkbox"
-              checked={Boolean(groupTrigger)}
-              onChange={(e) => onToggleGroupTrigger(e.target.checked)}
-              className="accent-[#7C3AED]"
-            />
-          </label>
+          <div className="flex flex-col gap-1.5 pt-1">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="text-[11px] text-[var(--text-2)]">
+                Trigger on parent hover (Group)
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(groupTrigger)}
+                onChange={(e) => onToggleGroupTrigger(e.target.checked)}
+                className="accent-[#7C3AED]"
+              />
+            </label>
+            {groupTrigger && groupAncestors.length > 0 && onChangeGroupId && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] text-[var(--text-2)] shrink-0">Group parent</span>
+                <select
+                  value={groupId || ""}
+                  onChange={(e) => onChangeGroupId(e.target.value)}
+                  className="h-7 flex-1 min-w-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[#7C3AED] cursor-pointer"
+                >
+                  <option value="">Auto (Component / Direct)</option>
+                  {groupAncestors.map((anc) => (
+                    <option key={anc.id} value={anc.id}>
+                      {anc.name || anc.type}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -8501,6 +9494,9 @@ export default function Inspector() {
   const activeVariationId = useEditorStore((s) => s.activeVariationId);
   const activeStateKey = useEditorStore((s) => s.activeStateKey);
   const inspectorStateKey = useEditorStore((s) => s.inspectorStateKey);
+  const activeBreakpoint = useEditorStore((s) => s.activeBreakpoint);
+  const activePhoneWidth = useEditorStore((s) => s.activePhoneWidth);
+  const resetNodeBreakpoint = useEditorStore((s) => s.resetNodeBreakpoint);
   const statePreviewEnabled = useEditorStore((s) => s.statePreviewEnabled);
   const toggleStatePreview = useEditorStore((s) => s.toggleStatePreview);
   const setNodePosition = useEditorStore((s) => s.setNodePosition);
@@ -8560,17 +9556,17 @@ export default function Inspector() {
       : null;
 
   let node = rawSingleNode;
-  if (rawSingleNode && !activeComp) {
+  if (rawSingleNode) {
     if (rawSingleNode.states?.[inspectorStateKey]?.enabled) {
       node = resolveNodeWithInspectorState(rawSingleNode, inspectorStateKey);
-    } else if (instStateNode && inspectorStateKey !== "initial") {
+    } else if (!activeComp && instStateNode && inspectorStateKey !== "initial") {
       node = {
         ...rawSingleNode,
         ...(instStateNode.style ? { style: { ...(rawSingleNode.style || {}), ...instStateNode.style } } : {}),
         ...(instStateNode.text ? { text: { ...(rawSingleNode.text || {}), ...instStateNode.text } } : {}),
         ...(instStateNode.rawStyle ? { rawStyle: instStateNode.rawStyle } : {}),
       };
-    } else if (instVariationBaseNode && inspectorStateKey === "initial") {
+    } else if (!activeComp && instVariationBaseNode && inspectorStateKey === "initial") {
       node = {
         ...rawSingleNode,
         ...(instVariationBaseNode.style ? { style: { ...(rawSingleNode.style || {}), ...instVariationBaseNode.style } } : {}),
@@ -8579,6 +9575,9 @@ export default function Inspector() {
       };
     } else {
       node = resolveNodeWithInspectorState(rawSingleNode, inspectorStateKey);
+    }
+    if (!activeComp && activeBreakpoint && activeBreakpoint !== "desktop" && (!inspectorStateKey || inspectorStateKey === "initial")) {
+      node = applyBreakpointOverrides(node, activeBreakpoint);
     }
   }
 
@@ -8698,7 +9697,7 @@ export default function Inspector() {
       />
 
       {/* ------------------------------------------------ Node Interaction State Switcher (Initial / Hover / Pressed) */}
-      {!activeComp && rawSingleNode && (
+      {rawSingleNode && (
         <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold text-[var(--text-1)]">State</span>
@@ -8752,7 +9751,7 @@ export default function Inspector() {
         </div>
       )}
 
-      {!activeComp && rawSingleNode && (inspectorStateKey === "hover" || inspectorStateKey === "pressed") && (
+      {rawSingleNode && (inspectorStateKey === "hover" || inspectorStateKey === "pressed") && (
         <TransitionEffectSection
           title={inspectorStateKey === "hover" ? "Hover Transition" : "Pressed Transition"}
           stateKey={inspectorStateKey}
@@ -8785,6 +9784,26 @@ export default function Inspector() {
           }
           showGroupTrigger={Boolean(rawSingleNode?.parentId)}
           groupTrigger={rawSingleNode?.states?.[inspectorStateKey]?.trigger === "parent"}
+          groupId={rawSingleNode?.states?.[inspectorStateKey]?.groupId || ""}
+          groupAncestors={(() => {
+            const out = [];
+            let cur = rawSingleNode?.parentId ? doc?.nodes?.[rawSingleNode.parentId] : null;
+            let guard = 0;
+            while (cur && guard < 12) {
+              guard++;
+              out.push(cur);
+              cur = cur.parentId ? doc?.nodes?.[cur.parentId] : null;
+            }
+            return out;
+          })()}
+          onChangeGroupId={(nextGroupId) =>
+            useEditorStore
+              .getState()
+              .updateNodeStateTransition(rawSingleNode.id, inspectorStateKey, {
+                trigger: "parent",
+                groupId: nextGroupId,
+              })
+          }
           onToggleGroupTrigger={(checked) =>
             useEditorStore
               .getState()
@@ -8869,6 +9888,14 @@ export default function Inspector() {
                 )}
                 <button
                   type="button"
+                  onClick={() => useEditorStore.getState().detachInstanceToLayers(instNode.id)}
+                  className="text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:underline cursor-pointer"
+                  title="Detach from component into normal editable layers"
+                >
+                  Detach
+                </button>
+                <button
+                  type="button"
                   onClick={() => useEditorStore.getState().openComponentCanvas(refComp.id)}
                   className="text-[11px] font-medium text-[#146EE6] hover:underline cursor-pointer"
                 >
@@ -8900,6 +9927,114 @@ export default function Inspector() {
           </div>
         );
       })()}
+
+      {/* ------------------------------------------------ SVG Replace */}
+      {(node.type === "svg" || node.type === "path") && (
+        <div className="border-b border-[var(--line)] pb-3 mb-3 select-none">
+          <div className="flex h-8 items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-1)]">SVG</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent("canvastool:open-add-svg-modal", {
+                  detail: {
+                    onSelect: (svgMarkup) => {
+                      patchNode(node.id, {
+                        type: "svg",
+                        svgMarkup,
+                        rawSvg: svgMarkup,
+                        svgOuterHtml: svgMarkup,
+                        childIds: [],
+                      });
+                    },
+                  },
+                }),
+              );
+            }}
+            title="Click to replace SVG from Vector Library"
+            className="w-full flex items-center gap-2.5 rounded-lg border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--surface-content)] p-2 text-left cursor-pointer transition-colors"
+          >
+            <div className="w-9 h-9 shrink-0 rounded-md border border-[var(--line)] bg-[var(--surface-panel)] flex items-center justify-center overflow-hidden p-1.5">
+              {(node.svgMarkup || node.rawSvg || node.svgOuterHtml) ? (
+                <span
+                  className="w-full h-full flex items-center justify-center text-[var(--text-1)] [&>svg]:w-full [&>svg]:h-full [&>svg]:block"
+                  dangerouslySetInnerHTML={{ __html: node.svgMarkup || node.rawSvg || node.svgOuterHtml }}
+                />
+              ) : (
+                <span className="text-[9px] font-mono text-[var(--text-3)]">SVG</span>
+              )}
+            </div>
+            <div className="flex flex-col min-w-0 flex-1">
+              <span className="text-[11.5px] font-medium text-[var(--text-1)] truncate">
+                {node.name || "Vector"}
+              </span>
+              <span className="text-[10px] font-mono text-[var(--text-3)]">
+                {Math.round(node.size?.w?.px ?? node.w ?? 24)}×{Math.round(node.size?.h?.px ?? node.h ?? 24)} · Click to change
+              </span>
+            </div>
+          </button>
+          <div className="mt-2">
+            <InputColorRow
+              label="Color"
+              value={node.color || node.style?.color || ""}
+              defaultValue="#18181B"
+              tokens={tokens}
+              onChange={(nextColor) => {
+                // When editing Hover/Pressed state, save only state.style.color so the
+                // base Initial SVG markup stays intact and CSS recolors it on hover/active.
+                if (inspectorStateKey && inspectorStateKey !== "initial") {
+                  patchNode(node.id, {
+                    color: nextColor,
+                    style: { ...(node.style || {}), color: nextColor },
+                  });
+                  return;
+                }
+                const recolorMarkup = (raw) => {
+                  if (!raw || typeof raw !== "string") return raw;
+                  return raw
+                    .replace(/\b(stroke|fill)=["'](?!none\b|transparent\b|url\()[^"']+["']/gi, `$1="${nextColor}"`)
+                    .replace(/\b(stroke|fill):\s*(?!none\b|transparent\b|url\()[^;}"']+/gi, `$1:${nextColor}`);
+                };
+                const patch = {
+                  color: nextColor,
+                  style: { ...(node.style || {}), color: nextColor },
+                };
+                if (node.svgMarkup) patch.svgMarkup = recolorMarkup(node.svgMarkup);
+                if (node.rawSvg) patch.rawSvg = recolorMarkup(node.rawSvg);
+                if (node.svgOuterHtml) patch.svgOuterHtml = recolorMarkup(node.svgOuterHtml);
+                if (node.pathData || node.fill) patch.fill = nextColor;
+                if (node.stroke) patch.stroke = nextColor;
+                // Also recolor child vector path nodes if this SVG was parsed into children
+                if (Array.isArray(node.childIds) && node.childIds.length > 0 && doc?.nodes) {
+                  for (const cid of node.childIds) {
+                    const ch = doc.nodes[cid];
+                    if (!ch) continue;
+                    const cp = { color: nextColor, style: { ...(ch.style || {}), color: nextColor } };
+                    if (ch.fill && ch.fill !== "none") cp.fill = nextColor;
+                    if (ch.stroke && ch.stroke !== "none") cp.stroke = nextColor;
+                    if (ch.style?.stroke?.paint) {
+                      cp.style.stroke = { ...ch.style.stroke, paint: { ...ch.style.stroke.paint, kind: "solid", color: nextColor } };
+                    }
+                    if (ch.style?.fill && ch.style.fill.kind === "solid") {
+                      cp.style.fill = { ...ch.style.fill, color: nextColor };
+                    }
+                    patchNode(cid, cp);
+                  }
+                }
+                patchNode(node.id, patch);
+              }}
+              onClear={() =>
+                patchNode(node.id, {
+                  color: "",
+                  style: { ...(node.style || {}), color: undefined },
+                })
+              }
+            />
+          </div>
+        </div>
+      )}
 
       {/* ------------------------------------------------ Input Settings */}
       {node.type === "input" && (
@@ -9042,6 +10177,9 @@ export default function Inspector() {
 
       {/* ------------------------------------------------ Link / Click Action */}
       <LinkSection node={node} patchNode={patchNode} pages={doc?.pages ?? []} />
+
+      {/* ------------------------------------------------ Website Animations, Interactions & Mobile */}
+      <WebsiteFeaturesSection node={node} doc={doc} patchNode={patchNode} />
 
       {/* ------------------------------------------------ Other styles */}
       <OtherStylesSection node={node} patchStyle={patchStyle} patchNode={patchNode} />

@@ -21,7 +21,7 @@ const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" 
   <path d="M12 2L15 8.5L22 9.3L17 14L18.5 21L12 17.5L5.5 21L7 14L2 9.3L9 8.5L12 2Z" />
 </svg>`;
 
-export default function AddSvgModal({ isOpen, onClose }) {
+export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
   const [tab, setTab] = useState("presets"); // "presets" | "upload" | "code"
   const [customSvgText, setCustomSvgText] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // { name, size, svgText }
@@ -166,6 +166,12 @@ export default function AddSvgModal({ isOpen, onClose }) {
     const check = validateMarkup(svgMarkup);
     if (!check.valid) {
       showToast?.({ message: check.message });
+      return;
+    }
+
+    if (typeof onSelectSvg === "function") {
+      onSelectSvg(svgMarkup, name);
+      onClose();
       return;
     }
 
