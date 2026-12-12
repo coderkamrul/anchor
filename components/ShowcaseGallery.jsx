@@ -322,17 +322,26 @@ function LiveCardThumbnail({ item }) {
   const frameW = measuredSize?.w && isFitW ? measuredSize.w : baseW;
   const frameH = measuredSize?.h && (isFitH || measuredSize.h > baseH) ? measuredSize.h : baseH;
 
-  const pad = 36;
-  const availW = Math.max(40, boxSize.w - pad);
-  const availH = Math.max(40, boxSize.h - pad);
-  const scale = Math.min(1, availW / frameW, availH / frameH);
+  const isTall = frameH / frameW > 1.15;
+  const padX = isTall ? 14 : 36;
+  const padY = isTall ? 12 : 36;
+  const availW = Math.max(40, boxSize.w - padX);
+  const availH = Math.max(40, boxSize.h - (isTall ? padY : padY));
+  const scale = isTall
+    ? Math.min(1, availW / frameW)
+    : Math.min(1, availW / frameW, availH / frameH);
   const scaledW = Math.round(frameW * scale);
   const scaledH = Math.round(frameH * scale);
+  const viewportH = Math.max(40, boxSize.h - padY);
+  const scrollDist = isTall ? Math.max(0, scaledH - viewportH) : 0;
+  const scrollDurSec = Math.max(12, Math.min(38, Math.round(scrollDist / 26)));
 
   return (
     <div
       ref={boxRef}
-      className="relative isolate [transform:translateZ(0)] aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F2F2EE] dark:bg-[#141418] ring-1 ring-black/8 dark:ring-white/10 flex items-center justify-center transition-all duration-300 group-hover:ring-[#146EE6]/60 dark:group-hover:ring-[#60A5FA]/50 group-hover:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.28)]"
+      className={`relative isolate [transform:translateZ(0)] aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F2F2EE] dark:bg-[#141418] ring-1 ring-black/8 dark:ring-white/10 flex ${
+        isTall ? "items-start justify-center pt-3" : "items-center justify-center"
+      } transition-all duration-300 group-hover:ring-[#146EE6]/60 dark:group-hover:ring-[#60A5FA]/50 group-hover:shadow-[0_14px_34px_-12px_rgba(0,0,0,0.28)]`}
       style={{
         backgroundImage:
           "radial-gradient(rgba(120,120,120,0.14) 1px, transparent 1px)",
@@ -341,36 +350,73 @@ function LiveCardThumbnail({ item }) {
     >
       {hasLive ? (
         <div
-          className="relative rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.16)] overflow-hidden pointer-events-none select-none group-hover:scale-[1.02] transition-transform duration-300 ease-out"
-          style={{ width: scaledW, height: scaledH }}
+          className={`relative overflow-hidden pointer-events-none select-none ${
+            isTall
+              ? "rounded-t-md shadow-[0_8px_24px_rgba(0,0,0,0.14)]"
+              : "rounded-md shadow-[0_10px_28px_rgba(0,0,0,0.16)] group-hover:scale-[1.02] transition-transform duration-300 ease-out"
+          }`}
+          style={{
+            width: scaledW,
+            height: isTall ? viewportH : scaledH,
+          }}
         >
           <div
-            ref={innerRef}
-            style={{
-              width: frameW,
-              minHeight: baseH,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-              position: "relative",
-            }}
+            className={isTall && scrollDist > 8 ? "anchor-showcase-scroll-track" : undefined}
+            style={
+              isTall && scrollDist > 8
+                ? {
+                    "--anchor-scroll-dist": `-${scrollDist}px`,
+                    animationDuration: `${scrollDurSec}s`,
+                  }
+                : undefined
+            }
           >
-            <ExternalDocProvider
-              value={{
-                components: payload?.components ?? [],
-                nodes: payload?.nodes ?? {},
+            <div
+              ref={innerRef}
+              style={{
+                width: frameW,
+                minHeight: baseH,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+                position: "relative",
               }}
             >
-              <PreviewModeProvider value={true}>
-                <CanvasNode
-                  node={previewRoot}
-                  nodes={previewNodes}
-                  tokens={payload?.tokens ?? []}
-                  assets={payload?.assets ?? {}}
-                  zIndexOverride={1}
-                />
-              </PreviewModeProvider>
-            </ExternalDocProvider>
+              <ExternalDocProvider
+                value={{
+                  components: payload?.components ?? [],
+                  nodes: payload?.nodes ?? {},
+                }}
+              >
+                <PreviewModeProvider value={true}>
+                  <CanvasNode
+                    node={previewRoot}
+                    nodes={previewNodes}
+                    tokens={payload?.tokens ?? []}
+                    assets={payload?.assets ?? {}}
+                    zIndexOverride={1}
+                  />
+                </PreviewModeProvider>
+              </ExternalDocProvider>
+            </div>
           </div>
+          {isTall && scrollDist > 8 && (
+            <style>{`
+              @keyframes anchorShowcaseScroll {
+                0%, 8% { transform: translateY(0px); }
+                58%, 68% { transform: translateY(var(--anchor-scroll-dist, 0px)); }
+                94%, 100% { transform: translateY(0px); }
+              }
+              .anchor-showcase-scroll-track {
+                animation-name: anchorShowcaseScroll;
+                animation-timing-function: ease-in-out;
+                animation-iteration-count: infinite;
+                will-change: transform;
+              }
+              .group:hover .anchor-showcase-scroll-track {
+                animation-play-state: paused;
+              }
+            `}</style>
+          )}
         </div>
       ) : item?.thumbnailUrl ? (
         <img

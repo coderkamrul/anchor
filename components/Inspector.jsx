@@ -895,6 +895,7 @@ function FillLayerItem({
   const [imgError, setImgError] = useState(null);
   const [isUrlPromptOpen, setIsUrlPromptOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [maskOpen, setMaskOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [imgDims, setImgDims] = useState(() => ({
     w: fill.width || null,
@@ -1901,6 +1902,7 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
   }));
   const [isUrlPromptOpen, setIsUrlPromptOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [maskOpen, setMaskOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
 
   const imageFill =
@@ -2044,7 +2046,19 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
       />
       <div className="flex h-9 items-center justify-between text-xs">
         <span className="font-medium text-[var(--text-1)]">Image</span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMaskOpen(true)}
+            className={`relative rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              node.image?.mask?.enabled && node.image?.mask?.svgMarkup
+                ? "text-[var(--accent)] bg-[var(--accent)]/10 hover:bg-[var(--accent)]/15"
+                : "text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+            }`}
+            title="Configure SVG mask"
+          >
+            Mask
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -2190,10 +2204,14 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
         </div>
       </div>
 
-      {/* ------------------------------------------------ Image Overlay (Solid / Gradient) */}
+      {/* ------------------------------------------------ Overlay (matches Outline / Border + / - style) */}
       {(() => {
         const ov = node.image?.overlay || {};
-        const ovMode = !ov.enabled ? "off" : ov.kind === "gradient" ? "gradient" : "solid";
+        const hasOverlay = Boolean(ov.enabled !== undefined || ov.color || ov.from || ov.to);
+        const isVisible = Boolean(ov.enabled);
+        const ovKind = ov.kind === "gradient" ? "gradient" : "solid";
+        const ovOpacityPct = Math.round((ov.opacity != null ? Number(ov.opacity) : 0.4) * 100);
+        const ovAngle = Number(ov.angle ?? 180);
         const patchOverlay = (partial) => {
           patchNode(node.id, {
             image: {
@@ -2202,105 +2220,148 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
             },
           });
         };
-        const ovOpacityPct = Math.round((ov.opacity != null ? Number(ov.opacity) : 0.4) * 100);
-        return (
-          <div className="mt-3 pt-2.5 border-t border-[var(--line)]/60 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[var(--text-2)]">Overlay</span>
-              <div className="grid grid-cols-3 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
-                {[
-                  { id: "off", label: "Off" },
-                  { id: "solid", label: "Color" },
-                  { id: "gradient", label: "Gradient" },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() =>
-                      m.id === "off"
-                        ? patchOverlay({ enabled: false })
-                        : patchOverlay({
-                            enabled: true,
-                            kind: m.id,
-                            opacity: ov.opacity ?? 0.4,
-                            color: ov.color || "#000000",
-                            from: ov.from || "#000000",
-                            to: ov.to || "transparent",
-                            angle: ov.angle ?? 180,
-                          })
-                    }
-                    className={`rounded-[calc(var(--radius-sm)-2px)] px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-                      ovMode === m.id
-                        ? "bg-[var(--accent)] text-white"
-                        : "text-[var(--text-2)] hover:text-[var(--text-1)]"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {ovMode === "solid" && (
-              <InputColorRow
-                label="Color"
-                value={ov.color || "#000000"}
-                defaultValue="#000000"
-                tokens={tokens}
-                onChange={(c) => patchOverlay({ enabled: true, kind: "solid", color: c })}
-              />
-            )}
-            {ovMode === "gradient" && (
-              <div className="flex flex-col gap-1.5">
-                <InputColorRow
-                  label="From"
-                  value={ov.from || "#000000"}
-                  defaultValue="#000000"
-                  tokens={tokens}
-                  onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", from: c })}
-                />
-                <InputColorRow
-                  label="To"
-                  value={ov.to || "transparent"}
-                  defaultValue="#000000"
-                  tokens={tokens}
-                  onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", to: c })}
-                />
-                <div className="flex items-center gap-2">
-                  <span className="w-12 text-[11px] text-[var(--text-2)]">Angle</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={360}
-                    value={Number(ov.angle ?? 180)}
-                    onChange={(e) => patchOverlay({ angle: Number(e.target.value) })}
-                    className="flex-1 accent-[var(--accent)] cursor-pointer"
-                  />
-                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(ov.angle ?? 180)}°</span>
+        const clearOverlay = () => {
+          const nextImg = { ...(node.image || {}) };
+          delete nextImg.overlay;
+          patchNode(node.id, { image: nextImg });
+        };
+        const addDefaultOverlay = () => {
+          patchOverlay({
+            enabled: true,
+            kind: "solid",
+            color: "#000000",
+            from: "#000000",
+            to: "transparent",
+            angle: 180,
+            opacity: 0.4,
+          });
+        };
+        const renderPillSlider = (label, value, min, max, unit, onChangeVal) => {
+          const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+          return (
+            <div className="flex h-[var(--row-field-h)] items-center gap-2">
+              <span className="w-12 shrink-0 text-[11px] text-[var(--text-2)]">{label}</span>
+              <div className="relative flex flex-1 items-center">
+                <div className="h-[3px] w-full rounded-full bg-[var(--line)] overflow-hidden">
+                  <div className="h-full rounded-full bg-[var(--text-2)]/70" style={{ width: `${pct}%` }} />
                 </div>
-              </div>
-            )}
-            {ovMode !== "off" && (
-              <div className="flex items-center gap-2">
-                <span className="w-12 text-[11px] text-[var(--text-2)]">Opacity</span>
+                <div
+                  className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full border border-[var(--line)] bg-[var(--surface-content)] shadow-sm"
+                  style={{ left: `${pct}%` }}
+                />
                 <input
                   type="range"
-                  min={0}
-                  max={100}
-                  value={ovOpacityPct}
-                  onChange={(e) => patchOverlay({ opacity: Number(e.target.value) / 100 })}
-                  className="flex-1 accent-[var(--accent)] cursor-pointer"
+                  min={min}
+                  max={max}
+                  value={value}
+                  onChange={(e) => onChangeVal(Number(e.target.value))}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 />
-                <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{ovOpacityPct}%</span>
+              </div>
+              <div className="flex h-[var(--row-field-h)] w-12 shrink-0 items-center justify-end rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[11px] text-[var(--text-1)] tabular-nums">
+                {value}
+                <span className="text-[10px] text-[var(--text-2)] ml-0.5">{unit}</span>
+              </div>
+            </div>
+          );
+        };
+        return (
+          <div className="mt-2 pt-2 border-t border-[var(--line)]">
+            <div className="flex h-8 items-center justify-between text-xs">
+              <span className="font-medium text-[var(--text-1)]">Overlay</span>
+              {!hasOverlay ? (
+                <button
+                  type="button"
+                  onClick={addDefaultOverlay}
+                  className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                  title="Add overlay"
+                >
+                  <Plus size={13} />
+                </button>
+              ) : (
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => patchOverlay({ enabled: !isVisible })}
+                    className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                    title={isVisible ? "Hide overlay" : "Show overlay"}
+                  >
+                    {isVisible ? <Eye size={12} /> : <EyeOff size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearOverlay}
+                    className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                    title="Remove overlay"
+                  >
+                    <Minus size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
+            {hasOverlay && (
+              <div className={`mt-1.5 flex flex-col gap-2 pb-1 ${!isVisible ? "opacity-50" : ""}`}>
+                <div className="grid grid-cols-2 gap-0.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
+                  {[
+                    { id: "solid", label: "Color" },
+                    { id: "gradient", label: "Gradient" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => patchOverlay({ kind: tab.id, enabled: true })}
+                      className={`h-6 rounded-[calc(var(--radius-md)-2px)] text-[11px] font-medium transition-colors cursor-pointer ${
+                        ovKind === tab.id
+                          ? "bg-[var(--surface-content)] text-[var(--text-1)] shadow-2xs"
+                          : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                {ovKind === "solid" ? (
+                  <InputColorRow
+                    label="Color"
+                    value={ov.color || "#000000"}
+                    defaultValue="#000000"
+                    tokens={tokens}
+                    onChange={(c) => patchOverlay({ enabled: true, kind: "solid", color: c })}
+                  />
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    <InputColorRow
+                      label="From"
+                      value={ov.from || "#000000"}
+                      defaultValue="#000000"
+                      tokens={tokens}
+                      onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", from: c })}
+                    />
+                    <InputColorRow
+                      label="To"
+                      value={ov.to || "transparent"}
+                      defaultValue="#000000"
+                      tokens={tokens}
+                      onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", to: c })}
+                    />
+                    {renderPillSlider("Angle", ovAngle, 0, 360, "°", (v) => patchOverlay({ angle: v }))}
+                  </div>
+                )}
+                {renderPillSlider("Opacity", ovOpacityPct, 0, 100, "%", (v) => patchOverlay({ opacity: v / 100 }))}
               </div>
             )}
           </div>
         );
       })()}
 
-      {/* ------------------------------------------------ Image SVG Mask */}
-      {(() => {
+      {/* ------------------------------------------------ SVG Mask Modal */}
+      {maskOpen && typeof document !== "undefined" && (() => {
         const mask = node.image?.mask || {};
         const hasMask = Boolean(mask.enabled && mask.svgMarkup);
+        const maskFit = mask.fit || "contain";
+        const posX = Number(mask.posX ?? 50);
+        const posY = Number(mask.posY ?? 50);
+        const zoom = Number(mask.scale ?? 100);
         const patchMask = (partial) => {
           patchNode(node.id, {
             image: {
@@ -2308,6 +2369,11 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
               mask: { ...mask, ...partial },
             },
           });
+        };
+        const clearMask = () => {
+          const nextImg = { ...(node.image || {}) };
+          delete nextImg.mask;
+          patchNode(node.id, { image: nextImg });
         };
         const openMaskSvgPicker = () => {
           window.dispatchEvent(
@@ -2327,109 +2393,181 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
             }),
           );
         };
-        return (
-          <div className="mt-3 pt-2.5 border-t border-[var(--line)]/60 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[var(--text-2)]">SVG Mask</span>
-              {hasMask && (
+        let encodedMaskUrl = null;
+        if (hasMask) {
+          let svg = mask.svgMarkup.trim();
+          if (!/\bxmlns=/i.test(svg)) svg = svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+          if (!/\bpreserveAspectRatio=/i.test(svg) && maskFit === "stretch") {
+            svg = svg.replace(/<svg\b/i, '<svg preserveAspectRatio="none"');
+          }
+          encodedMaskUrl = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+        }
+        const maskCssSize = maskFit === "cover" ? "cover" : maskFit === "stretch" ? "100% 100%" : "contain";
+        const renderModalSlider = (label, value, min, max, unit, onChangeVal) => {
+          const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+          return (
+            <div className="flex items-center gap-2.5">
+              <span className="w-14 shrink-0 text-[11px] font-medium text-[var(--text-2)]">{label}</span>
+              <div className="relative flex flex-1 items-center py-2">
+                <div className="h-[3px] w-full rounded-full bg-[var(--line)] overflow-hidden">
+                  <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
+                </div>
+                <div
+                  className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border border-[var(--line)] bg-white shadow-sm"
+                  style={{ left: `${pct}%` }}
+                />
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  value={value}
+                  onChange={(e) => onChangeVal(Number(e.target.value))}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </div>
+              <div className="flex h-7 w-14 shrink-0 items-center justify-end rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] px-2 text-[11px] font-medium text-[var(--text-1)] tabular-nums">
+                {value}
+                <span className="text-[10px] text-[var(--text-2)] ml-0.5">{unit}</span>
+              </div>
+            </div>
+          );
+        };
+        return createPortal(
+          <div
+            className="fixed inset-0 z-[10050] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setMaskOpen(false);
+            }}
+          >
+            <div className="w-full max-w-[360px] rounded-2xl border border-[var(--line)] bg-[var(--surface-content)] shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold text-[var(--text-1)]">SVG Mask</span>
+                  <span className="text-[10.5px] text-[var(--text-2)]">Clip this image with any SVG shape</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {hasMask && (
+                    <button
+                      type="button"
+                      onClick={clearMask}
+                      className="rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMaskOpen(false)}
+                    className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                    aria-label="Close"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 flex flex-col gap-3.5">
+                {/* Live masked preview */}
+                <div
+                  className="relative flex h-44 w-full items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] overflow-hidden"
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(45deg, rgba(128,128,128,0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(128,128,128,0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.08) 75%)",
+                    backgroundSize: "16px 16px",
+                    backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
+                  }}
+                >
+                  {currentUrl ? (
+                    <div
+                      className="h-36 w-full max-w-[260px]"
+                      style={{
+                        backgroundImage: `url("${currentUrl}")`,
+                        backgroundSize: zoom > 100 ? `${zoom}% auto` : "cover",
+                        backgroundPosition: `${posX}% ${posY}%`,
+                        backgroundRepeat: "no-repeat",
+                        ...(encodedMaskUrl
+                          ? {
+                              maskImage: encodedMaskUrl,
+                              WebkitMaskImage: encodedMaskUrl,
+                              maskSize: maskCssSize,
+                              WebkitMaskSize: maskCssSize,
+                              maskPosition: "center",
+                              WebkitMaskPosition: "center",
+                              maskRepeat: "no-repeat",
+                              WebkitMaskRepeat: "no-repeat",
+                            }
+                          : {}),
+                      }}
+                    />
+                  ) : (
+                    <span className="text-xs text-[var(--text-2)]">No image loaded</span>
+                  )}
+                </div>
+
+                {/* Pick / Change SVG */}
                 <button
                   type="button"
-                  onClick={() => patchMask({ enabled: false, svgMarkup: "" })}
-                  className="text-[10.5px] text-[var(--text-2)] hover:text-red-500 transition-colors cursor-pointer"
+                  onClick={openMaskSvgPicker}
+                  className="flex h-9 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] text-xs font-medium text-[var(--text-1)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
                 >
-                  Clear
+                  {hasMask ? "Change SVG shape" : "Select SVG shape…"}
                 </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={openMaskSvgPicker}
-              className="flex w-full items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-1.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
-              title="Pick an SVG shape to mask this image"
-            >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] overflow-hidden p-1">
-                {hasMask ? (
-                  <div
-                    className="h-full w-full flex items-center justify-center [&>svg]:h-full [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: mask.svgMarkup }}
-                  />
-                ) : (
-                  <span className="text-[10px] font-medium text-[var(--text-2)]">SVG</span>
+
+                {hasMask && (
+                  <div className="flex flex-col gap-2.5 pt-1 border-t border-[var(--line)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--text-2)]">Mask fit</span>
+                      <div className="grid grid-cols-3 gap-0.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
+                        {[
+                          { id: "contain", label: "Contain" },
+                          { id: "cover", label: "Cover" },
+                          { id: "stretch", label: "Stretch" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => patchMask({ fit: opt.id })}
+                            className={`rounded-[calc(var(--radius-md)-2px)] px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                              maskFit === opt.id
+                                ? "bg-[var(--surface-content)] text-[var(--text-1)] shadow-2xs"
+                                : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {renderModalSlider("Image X", posX, 0, 100, "%", (v) => patchMask({ posX: v }))}
+                    {renderModalSlider("Image Y", posY, 0, 100, "%", (v) => patchMask({ posY: v }))}
+                    {renderModalSlider("Zoom", zoom, 100, 250, "%", (v) => patchMask({ scale: v }))}
+                  </div>
                 )}
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[11.5px] font-medium text-[var(--text-1)] truncate">
-                  {hasMask ? "Change mask SVG" : "Add SVG mask…"}
-                </span>
-                <span className="text-[10px] text-[var(--text-2)] truncate">
-                  Click to open SVG library
-                </span>
+
+              <div className="flex items-center justify-between border-t border-[var(--line)] bg-[var(--surface-panel)]/50 px-4 py-2.5">
+                {hasMask ? (
+                  <button
+                    type="button"
+                    onClick={() => patchMask({ posX: 50, posY: 50, scale: 100, fit: "contain" })}
+                    className="text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                  >
+                    Reset crop
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMaskOpen(false)}
+                  className="h-7 rounded-[var(--radius-md)] bg-[var(--accent)] px-3.5 text-[11px] font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Done
+                </button>
               </div>
-            </button>
-            {hasMask && (
-              <div className="flex flex-col gap-1.5 pt-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[var(--text-2)]">Mask fit</span>
-                  <div className="grid grid-cols-3 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
-                    {[
-                      { id: "contain", label: "Contain" },
-                      { id: "cover", label: "Cover" },
-                      { id: "stretch", label: "Stretch" },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => patchMask({ fit: opt.id })}
-                        className={`rounded-[calc(var(--radius-sm)-2px)] px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
-                          (mask.fit || "contain") === opt.id
-                            ? "bg-[var(--accent)] text-white"
-                            : "text-[var(--text-2)] hover:text-[var(--text-1)]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-12 text-[11px] text-[var(--text-2)]">Image X</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Number(mask.posX ?? 50)}
-                    onChange={(e) => patchMask({ posX: Number(e.target.value) })}
-                    className="flex-1 accent-[var(--accent)] cursor-pointer"
-                  />
-                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.posX ?? 50)}%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-12 text-[11px] text-[var(--text-2)]">Image Y</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Number(mask.posY ?? 50)}
-                    onChange={(e) => patchMask({ posY: Number(e.target.value) })}
-                    className="flex-1 accent-[var(--accent)] cursor-pointer"
-                  />
-                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.posY ?? 50)}%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-12 text-[11px] text-[var(--text-2)]">Zoom</span>
-                  <input
-                    type="range"
-                    min={100}
-                    max={250}
-                    value={Number(mask.scale ?? 100)}
-                    onChange={(e) => patchMask({ scale: Number(e.target.value) })}
-                    className="flex-1 accent-[var(--accent)] cursor-pointer"
-                  />
-                  <span className="w-9 text-right text-[10.5px] text-[var(--text-2)]">{Number(mask.scale ?? 100)}%</span>
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          </div>,
+          document.body,
         );
       })()}
 
@@ -2461,20 +2599,9 @@ function FillSection({ node, tokens, patchStyle, patchNode }) {
       : [];
 
   let fills = [...rawFills];
-  // Auto-add image fill for image layer if none exists
-  if (isImageNode && (nodeImgUrl || nodeImgAssetId) && !fills.some((f) => f && f.kind === "image")) {
-    const defaultImgFill = {
-      kind: "image",
-      assetId: nodeImgAssetId || undefined,
-      url: nodeImgUrl || "",
-      fit: nodeImgFit,
-      fileName: node.name && node.name !== "Image" ? node.name : (nodeImgUrl ? nodeImgUrl.split("/").pop().split("?")[0] : "image"),
-      visible: true,
-      blendMode: "normal",
-    };
-    fills = [defaultImgFill, ...fills];
-  } else if (isImageNode && (nodeImgUrl || nodeImgAssetId)) {
-    // If an existing image fill lacks a url/assetId, backfill it from the image node
+  if (isImageNode && (nodeImgUrl || nodeImgAssetId)) {
+    // Keep any existing image fill backfilled for data consistency,
+    // but do NOT auto-inject or display duplicate image rows in FillSection.
     fills = fills.map((f) => {
       if (f && f.kind === "image" && !f.url && !f.assetId) {
         return {
@@ -2490,15 +2617,12 @@ function FillSection({ node, tokens, patchStyle, patchNode }) {
 
   const handleAddFill = () => {
     let newFill;
-    if (isImageNode && !fills.some((f) => f && f.kind === "image")) {
+    if (isImageNode) {
       newFill = {
-        kind: "image",
-        assetId: nodeImgAssetId || undefined,
-        url: nodeImgUrl || "",
-        fit: nodeImgFit,
-        fileName: node.name && node.name !== "Image" ? node.name : (nodeImgUrl ? nodeImgUrl.split("/").pop().split("?")[0] : "image"),
+        kind: "solid",
+        color: "#F4F4F5",
+        alpha: 1,
         visible: true,
-        blendMode: "normal",
       };
     } else {
       newFill = {
@@ -2591,9 +2715,12 @@ function FillSection({ node, tokens, patchStyle, patchNode }) {
         </button>
       </div>
       <div className="flex flex-col gap-2.5">
-        {fills.map((fillItem, idx) => (
+        {fills
+          .map((fillItem, idx) => ({ fillItem, idx }))
+          .filter(({ fillItem }) => !(isImageNode && fillItem?.kind === "image"))
+          .map(({ fillItem, idx }, visIdx) => (
           <div key={idx} className="flex flex-col gap-2.5">
-            {idx > 0 && <div className="border-t border-[var(--line)] pt-2" />}
+            {visIdx > 0 && <div className="border-t border-[var(--line)] pt-2" />}
             <FillLayerItem
               fill={fillItem}
               index={idx}
@@ -10355,7 +10482,7 @@ export default function Inspector() {
       {/* ------------------------------------------------ Fill */}
       {/* Shader nodes paint themselves (M5) — a CSS fill would be
           invisible underneath the WebGL canvas, so the section hides. */}
-      {node.type !== "shader" && node.type !== "image" && (
+      {node.type !== "shader" && (
         <FillSection node={node} tokens={tokens} patchStyle={patchStyle} patchNode={patchNode} />
       )}
 

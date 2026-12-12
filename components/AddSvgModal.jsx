@@ -21,16 +21,73 @@ const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" 
   <path d="M12 2L15 8.5L22 9.3L17 14L18.5 21L12 17.5L5.5 21L7 14L2 9.3L9 8.5L12 2Z" />
 </svg>`;
 
+const CUSTOM_SVG_STORAGE_KEY = "anchor_custom_svg_library_v1";
+
+function loadCustomSvgs() {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_SVG_STORAGE_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((s) => s && s.id && s.svg) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomSvgs(list) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_SVG_STORAGE_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
   const [tab, setTab] = useState("presets"); // "presets" | "upload" | "code"
   const [customSvgText, setCustomSvgText] = useState("");
   const [uploadedFile, setUploadedFile] = useState(null); // { name, size, svgText }
+  const [customSvgs, setCustomSvgs] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [previewDarkBg, setPreviewDarkBg] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCustomSvgs(loadCustomSvgs());
+    }
+  }, [isOpen]);
+
+  const persistCustomSvg = (svgMarkup, name = "Custom SVG") => {
+    const clean = (svgMarkup || "").trim();
+    if (!clean) return;
+    setCustomSvgs((prev) => {
+      if (prev.some((s) => s.svg.trim() === clean)) return prev;
+      const next = [
+        {
+          id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: (name || "Custom SVG").trim() || "Custom SVG",
+          category: "uploaded",
+          svg: clean,
+          isCustom: true,
+        },
+        ...prev,
+      ].slice(0, 120);
+      saveCustomSvgs(next);
+      return next;
+    });
+  };
+
+  const removeCustomSvg = (id, e) => {
+    e.stopPropagation();
+    setCustomSvgs((prev) => {
+      const next = prev.filter((s) => s.id !== id);
+      saveCustomSvgs(next);
+      return next;
+    });
+  };
 
   const doc = useEditorStore((s) => s.doc);
   const selection = useEditorStore((s) => s.selection);
@@ -39,9 +96,15 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
   const addSvgTree = useEditorStore((s) => s.addSvgTree);
   const showToast = useEditorStore((s) => s.showToast);
 
+  const allLibrarySvgs = useMemo(
+    () => [...customSvgs, ...PRESET_SVGS],
+    [customSvgs],
+  );
+
   // Category list with counts
   const categoryStats = useMemo(() => {
-    const counts = { all: PRESET_SVGS.length };
+    const counts = { all: allLibrarySvgs.length };
+    if (customSvgs.length > 0) counts.uploaded = customSvgs.length;
     PRESET_SVGS.forEach((p) => {
       const cat = (p.category || "other").toLowerCase();
       counts[cat] = (counts[cat] || 0) + 1;
@@ -51,11 +114,11 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
       label: id === "all" ? "All icons" : id.charAt(0).toUpperCase() + id.slice(1),
       count,
     }));
-  }, []);
+  }, [allLibrarySvgs.length, customSvgs.length]);
 
   const filteredPresets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return PRESET_SVGS.filter((p) => {
+    return allLibrarySvgs.filter((p) => {
       const cat = (p.category || "other").toLowerCase();
       const matchCat = activeCategory === "all" || cat === activeCategory;
       const matchQuery =
@@ -65,7 +128,7 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
         cat.includes(q);
       return matchCat && matchQuery;
     });
-  }, [activeCategory, searchQuery]);
+  }, [allLibrarySvgs, activeCategory, searchQuery]);
 
   const validateMarkup = (markup) => {
     if (!markup || !markup.trim()) {
@@ -169,6 +232,10 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
       return;
     }
 
+    if (tab === "upload" || tab === "code") {
+      persistCustomSvg(svgMarkup, name);
+    }
+
     if (typeof onSelectSvg === "function") {
       onSelectSvg(svgMarkup, name);
       onClose();
@@ -237,11 +304,14 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
     reader.onload = (e) => {
       const text = e.target?.result;
       if (typeof text === "string") {
+        const svgName = file.name.replace(/\.svg$/i, "");
         setUploadedFile({
-          name: file.name.replace(/\.svg$/i, ""),
+          name: svgName,
           size: `${Math.max(0.1, Math.round((file.size / 1024) * 10) / 10)} KB`,
           svgText: text,
         });
+        const check = validateMarkup(text);
+        if (check.valid) persistCustomSvg(text, svgName);
       }
     };
     reader.readAsText(file);
@@ -454,22 +524,34 @@ export default function AddSvgModal({ isOpen, onClose, onSelectSvg = null }) {
               ) : (
                 <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2.5">
                   {filteredPresets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() =>
-                        insertSvgMarkup(preset.svg, preset.name, { w: 32, h: 32 })
-                      }
-                      className="group h-22 rounded-xl border border-[var(--line)] bg-[var(--surface-panel)]/50 hover:bg-[var(--surface-hover)] hover:border-[var(--text-2)]/40 px-2.5 py-3 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    >
-                      <div
-                        className="w-6 h-6 flex items-center justify-center text-[var(--text-1)] [&>svg]:w-5 [&>svg]:h-5"
-                        dangerouslySetInnerHTML={{ __html: preset.svg }}
-                      />
-                      <span className="w-full text-center text-[11px] text-[var(--text-2)] group-hover:text-[var(--text-1)] truncate">
-                        {preset.name}
-                      </span>
-                    </button>
+                    <div key={preset.id} className="group relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          insertSvgMarkup(preset.svg, preset.name, { w: 32, h: 32 })
+                        }
+                        className="w-full h-22 rounded-xl border border-[var(--line)] bg-[var(--surface-panel)]/50 hover:bg-[var(--surface-hover)] hover:border-[var(--text-2)]/40 px-2.5 py-3 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      >
+                        <div
+                          className="w-6 h-6 flex items-center justify-center text-[var(--text-1)] [&>svg]:w-5 [&>svg]:h-5"
+                          dangerouslySetInnerHTML={{ __html: preset.svg }}
+                        />
+                        <span className="w-full text-center text-[11px] text-[var(--text-2)] group-hover:text-[var(--text-1)] truncate">
+                          {preset.name}
+                        </span>
+                      </button>
+                      {preset.isCustom && (
+                        <button
+                          type="button"
+                          onClick={(e) => removeCustomSvg(preset.id, e)}
+                          title="Remove from SVG library"
+                          aria-label="Remove from SVG library"
+                          className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-md bg-[var(--surface-content)]/90 border border-[var(--line)] text-[var(--text-2)] opacity-0 group-hover:opacity-100 hover:text-red-500 transition-all cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               )}
