@@ -387,7 +387,7 @@ function LiveCardThumbnail({ item }) {
                   nodes: payload?.nodes ?? {},
                 }}
               >
-                <PreviewModeProvider value={true}>
+                <PreviewModeProvider value={false}>
                   <CanvasNode
                     node={previewRoot}
                     nodes={previewNodes}
