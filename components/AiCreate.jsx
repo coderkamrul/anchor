@@ -104,12 +104,114 @@ let sharedState = {
   busyLayerCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
+  previewImage: null,
 };
 let activeRequestId = 0;
 let stoppedRequestId = 0;
 let activeAbortController = null;
 let autoDiscoveredOnce = false;
 const dbSyncedFiles = new Set();
+
+const CHAT_IMAGE_DRAG_MIME = "application/x-anchor-chat-image";
+
+function attachExistingChatImage(rawJson) {
+  if (!rawJson) return false;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return false;
+  }
+  const src = parsed?.url || parsed?.dataUrl || "";
+  if (!src) return false;
+  updateShared((prev) => {
+    const exists = prev.attachments.some((a) => {
+      if (a?.kind !== "image") return false;
+      if (parsed.url && a.url && a.url === parsed.url) return true;
+      return (a.url || a.dataUrl) === src;
+    });
+    if (exists) return prev;
+    return {
+      ...prev,
+      attachments: [
+        ...prev.attachments,
+        {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: "image",
+          name: parsed.name || "reference.png",
+          mimeType: parsed.mimeType || "image/png",
+          size: Number(parsed.size) || 0,
+          url: parsed.url || null,
+          dataUrl: parsed.dataUrl || parsed.url,
+        },
+      ],
+    };
+  });
+  return true;
+}
+
+function canAcceptComposerDrop(e) {
+  const types = e.dataTransfer?.types;
+  if (!types) return false;
+  return types.includes("Files") || types.includes(CHAT_IMAGE_DRAG_MIME);
+}
+
+function handleComposerDrop(e, handleFiles) {
+  const chatImgRaw = e.dataTransfer?.getData?.(CHAT_IMAGE_DRAG_MIME);
+  if (chatImgRaw) {
+    e.preventDefault();
+    attachExistingChatImage(chatImgRaw);
+    return;
+  }
+  if (e.dataTransfer?.files?.length) {
+    e.preventDefault();
+    handleFiles(e.dataTransfer.files);
+  }
+}
+
+function AiImagePreviewModal() {
+  const { previewImage } = useSharedAiState();
+
+  useEffect(() => {
+    if (!previewImage?.src) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") updateShared({ previewImage: null });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewImage?.src]);
+
+  if (!previewImage?.src) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/85 backdrop-blur-sm p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={previewImage.name || "Image preview"}
+      onClick={() => updateShared({ previewImage: null })}
+    >
+      <button
+        type="button"
+        aria-label="Close preview"
+        onClick={(e) => {
+          e.stopPropagation();
+          updateShared({ previewImage: null });
+        }}
+        className="fixed top-5 right-5 z-[10001] w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md transition-colors cursor-pointer"
+      >
+        <X size={20} />
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={previewImage.src}
+        alt={previewImage.name || "Reference preview"}
+        className="max-w-[92vw] max-h-[88vh] object-contain rounded-lg shadow-2xl select-none"
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
+  );
+}
 
 function resolveCurrentFileId() {
   const st = useEditorStore.getState();
@@ -307,6 +409,7 @@ const SERVER_SNAPSHOT = {
   busyLayerCount: 0,
   busyTargetedLayers: [],
   historyExpanded: true,
+  previewImage: null,
 };
 
 function updateShared(patch) {
@@ -1914,18 +2017,43 @@ function ChatMessageList({
                       const imgSrc = att.url || att.dataUrl;
                       if (att.kind === "image" && imgSrc) {
                         return (
-                          <div
+                          <button
                             key={att.id}
-                            className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-md bg-[var(--surface-content)] border border-[var(--line)] text-[10px] text-[var(--text-1)]"
+                            type="button"
+                            draggable
+                            onClick={() =>
+                              updateShared({
+                                previewImage: {
+                                  src: imgSrc,
+                                  name: att.name || "Reference image",
+                                },
+                              })
+                            }
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData(
+                                CHAT_IMAGE_DRAG_MIME,
+                                JSON.stringify({
+                                  url: att.url || null,
+                                  dataUrl: att.dataUrl || null,
+                                  mimeType: att.mimeType || "image/png",
+                                  name: att.name || "reference.png",
+                                  size: att.size || 0,
+                                }),
+                              );
+                              e.dataTransfer.effectAllowed = "copy";
+                            }}
+                            title="Click to preview · Drag to composer to reuse as reference"
+                            className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-md bg-[var(--surface-content)] border border-[var(--line)] hover:border-indigo-400/70 text-[10px] text-[var(--text-1)] transition-colors cursor-pointer"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={imgSrc}
                               alt={att.name}
+                              draggable={false}
                               className="w-5 h-5 rounded object-cover shrink-0"
                             />
                             <span className="truncate max-w-[120px]">{att.name}</span>
-                          </div>
+                          </button>
                         );
                       }
                       return (
@@ -2598,14 +2726,9 @@ export function AiChatFloating() {
       style={{ width: `${floatW}px`, maxWidth: "calc(100vw - 32px)" }}
       className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] flex flex-col rounded-2xl border border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-1)] shadow-[0_18px_48px_rgba(0,0,0,0.16)] dark:shadow-[0_22px_56px_rgba(0,0,0,0.55)]"
       onDragOver={(e) => {
-        if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+        if (canAcceptComposerDrop(e)) e.preventDefault();
       }}
-      onDrop={(e) => {
-        if (e.dataTransfer?.files?.length) {
-          e.preventDefault();
-          handleFiles(e.dataTransfer.files);
-        }
-      }}
+      onDrop={(e) => handleComposerDrop(e, handleFiles)}
     >
       {threadDrawerOpen && (
         <div className="rounded-t-2xl overflow-hidden">
@@ -2710,13 +2833,27 @@ export function AiChatFloating() {
                     key={att.id}
                     className="inline-flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-lg bg-[var(--surface-panel)] border border-[var(--line)] text-[11px]"
                   >
-                    {att.kind === "image" && att.dataUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={att.dataUrl}
-                        alt={att.name}
-                        className="w-5 h-5 rounded object-cover"
-                      />
+                    {att.kind === "image" && (att.url || att.dataUrl) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateShared({
+                            previewImage: {
+                              src: att.url || att.dataUrl,
+                              name: att.name || "Reference image",
+                            },
+                          })
+                        }
+                        title="Click to preview image"
+                        className="shrink-0 rounded overflow-hidden cursor-zoom-in"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={att.url || att.dataUrl}
+                          alt={att.name}
+                          className="w-5 h-5 rounded object-cover block"
+                        />
+                      </button>
                     ) : (
                       <Paperclip size={12} className="text-[#0D99FF]" />
                     )}
@@ -3013,14 +3150,9 @@ export function AiChatSidebar() {
       style={{ width: `${width}px` }}
       className="relative h-full shrink-0 border-l border-[var(--line)] bg-[var(--surface-panel)] text-[var(--text-1)] flex flex-col select-text"
       onDragOver={(e) => {
-        if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+        if (canAcceptComposerDrop(e)) e.preventDefault();
       }}
-      onDrop={(e) => {
-        if (e.dataTransfer?.files?.length) {
-          e.preventDefault();
-          handleFiles(e.dataTransfer.files);
-        }
-      }}
+      onDrop={(e) => handleComposerDrop(e, handleFiles)}
     >
       {/* Left-edge drag resize handle */}
       <div
@@ -3207,13 +3339,27 @@ export function AiChatSidebar() {
                 key={att.id}
                 className="inline-flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-lg bg-[var(--surface-hover)] border border-[var(--line)] text-[11px]"
               >
-                {att.kind === "image" && att.dataUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={att.dataUrl}
-                    alt={att.name}
-                    className="w-4 h-4 rounded object-cover"
-                  />
+                {att.kind === "image" && (att.url || att.dataUrl) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateShared({
+                        previewImage: {
+                          src: att.url || att.dataUrl,
+                          name: att.name || "Reference image",
+                        },
+                      })
+                    }
+                    title="Click to preview image"
+                    className="shrink-0 rounded overflow-hidden cursor-zoom-in"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={att.url || att.dataUrl}
+                      alt={att.name}
+                      className="w-4 h-4 rounded object-cover block"
+                    />
+                  </button>
                 ) : (
                   <Paperclip size={11} className="text-indigo-400" />
                 )}
@@ -3369,13 +3515,16 @@ export function AiSettingsHost() {
   }, [status, user?.id]);
 
   return (
-    <AiSettingsModal
-      isOpen={aiSettingsOpen}
-      onClose={() => useEditorStore.getState().setAiSettingsOpen(false)}
-      settings={settings || loadAiSettings()}
-      onUpdateSettings={updateSettingsEverywhere}
-      isDbSynced={Boolean(status === "signed-in" && user?.id)}
-    />
+    <>
+      <AiSettingsModal
+        isOpen={aiSettingsOpen}
+        onClose={() => useEditorStore.getState().setAiSettingsOpen(false)}
+        settings={settings || loadAiSettings()}
+        onUpdateSettings={updateSettingsEverywhere}
+        isDbSynced={Boolean(status === "signed-in" && user?.id)}
+      />
+      <AiImagePreviewModal />
+    </>
   );
 }
 
