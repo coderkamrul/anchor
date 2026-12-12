@@ -557,144 +557,140 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-6"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex flex-col bg-[#FCFCF9] dark:bg-[#111114]"
       role="dialog"
       aria-modal="true"
       aria-label={item.name || "Component preview"}
     >
-      <div
-        className="relative flex flex-col w-full max-w-6xl h-[88vh] max-h-[860px] rounded-2xl overflow-hidden bg-[#FCFCF9] dark:bg-[#111114] border border-white/15 shadow-[0_32px_80px_rgba(0,0,0,0.6)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E5E5DC] dark:border-[#222228] bg-[#FCFCF9] dark:bg-[#151519]">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="h-12 shrink-0 border-b border-[#E5E5DC] dark:border-[#222228] bg-[#FCFCF9] dark:bg-[#151519] px-3 sm:px-4 flex items-center justify-between gap-2 select-none">
+        {/* Left: Avatar + Title + Dimensions + Author */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          {author?.id && (
+            <Link
+              href={`/showcase/${encodeURIComponent(author.id)}`}
+              onClick={onClose}
+              className="shrink-0"
+            >
+              <UserAvatar name={author.name} avatarUrl={author.avatarUrl} size="sm" />
+            </Link>
+          )}
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[12.5px] font-semibold text-[#181818] dark:text-[#F4F4F5] truncate max-w-[180px] sm:max-w-[260px]">
+              {item.name || "Untitled Frame"}
+            </h2>
+            <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded bg-[#EFEFE4] dark:bg-[#24242A] border border-[#E5E5DC] dark:border-[#2C2C32] text-[11px] font-mono text-[#555550] dark:text-[#A1A1AA] shrink-0">
+              {frameW} × {frameH}
+            </span>
             {author?.id && (
               <Link
                 href={`/showcase/${encodeURIComponent(author.id)}`}
                 onClick={onClose}
-                className="shrink-0"
+                className="hidden sm:inline-flex items-center gap-1 text-[11.5px] text-[#666660] dark:text-[#A1A1AA] hover:text-[#146EE6] dark:hover:text-[#60A5FA] transition-colors shrink-0"
               >
-                <UserAvatar name={author.name} avatarUrl={author.avatarUrl} size="md" />
+                <span className="text-[#BBBBBA] dark:text-[#44444A]">·</span>
+                <span className="truncate max-w-[140px]">{author.name || "Creator"}</span>
+                <ExternalLink className="w-3 h-3 opacity-60" />
               </Link>
             )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-[#181818] dark:text-[#F4F4F5] truncate">
-                  {item.name || "Untitled Frame"}
-                </h2>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#EFEFE4] dark:bg-[#24242A] text-[#555550] dark:text-[#A1A1AA] shrink-0">
-                  {frameW} × {frameH}
-                </span>
-              </div>
-              {author?.id && (
-                <Link
-                  href={`/showcase/${encodeURIComponent(author.id)}`}
-                  onClick={onClose}
-                  className="inline-flex items-center gap-1 mt-0.5 text-[12px] text-[#666660] dark:text-[#A1A1AA] hover:text-[#146EE6] dark:hover:text-[#60A5FA] transition-colors"
-                >
-                  <span>{author.name || "Creator"}</span>
-                  <ExternalLink className="w-3 h-3 opacity-60" />
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isOwner && !confirmDelete && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteError(null);
-                  setConfirmDelete(true);
-                }}
-                title="Remove from Showcase"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/70 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Delete</span>
-              </button>
-            )}
-
-            {isOwner && confirmDelete && (
-              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/60">
-                <span className="text-[11px] font-medium text-red-700 dark:text-red-300 pl-1">
-                  Remove from Showcase?
-                </span>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={handleDelete}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-60 cursor-pointer"
-                >
-                  {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-                  <span>{deleting ? "Removing..." : "Remove"}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => {
-                    setConfirmDelete(false);
-                    setDeleteError(null);
-                  }}
-                  className="px-2 py-0.5 rounded-full text-[11px] font-medium text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-
-            {deleteError && (
-              <span className="text-[11px] font-medium text-red-600 dark:text-red-400 max-w-[180px] truncate" title={deleteError}>
-                {deleteError}
-              </span>
-            )}
-
-            {author?.id && (
-              <button
-                type="button"
-                onClick={handleCopyCreatorLink}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border border-[#D7D7D6] dark:border-[#2C2C32] bg-[#FCFCF9] dark:bg-[#1C1C21] text-[#222222] dark:text-[#E4E4E7] hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Share</span>
-                  </>
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setStageBg((b) => (b === "light" ? "dark" : "light"))}
-              title="Toggle preview backdrop"
-              className="p-2 rounded-full border border-[#D7D7D6] dark:border-[#2C2C32] bg-[#FCFCF9] dark:bg-[#1C1C21] text-[#333330] dark:text-[#D4D4D8] hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
-            >
-              {stageBg === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close preview"
-              className="p-2 rounded-full border border-[#D7D7D6] dark:border-[#2C2C32] bg-[#FCFCF9] dark:bg-[#1C1C21] text-[#333330] dark:text-[#D4D4D8] hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
         </div>
 
-        <div
-          ref={stageRef}
-          className={`relative flex-1 overflow-auto flex items-center justify-center p-6 transition-colors ${
-            stageBg === "dark" ? "bg-[#0F0F12]" : "bg-[#EFEFE8]"
-          }`}
+        {/* Right: Delete (owner) + Share + Theme Toggle + Close */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isOwner && !confirmDelete && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmDelete(true);
+              }}
+              title="Remove from Showcase"
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[11.5px] font-medium border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/70 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Delete</span>
+            </button>
+          )}
+
+          {isOwner && confirmDelete && (
+            <div className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/60">
+              <span className="text-[11px] font-medium text-red-700 dark:text-red-300">
+                Remove from Showcase?
+              </span>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDelete}
+                className="inline-flex items-center gap-1 h-5 px-2 rounded text-[10.5px] font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                <span>{deleting ? "Removing..." : "Remove"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeleteError(null);
+                }}
+                className="px-1.5 h-5 rounded text-[10.5px] font-medium text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {deleteError && (
+            <span className="text-[11px] font-medium text-red-600 dark:text-red-400 max-w-[180px] truncate" title={deleteError}>
+              {deleteError}
+            </span>
+          )}
+
+          {author?.id && (
+            <button
+              type="button"
+              onClick={handleCopyCreatorLink}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[11.5px] font-medium border border-[#D7D7D6] dark:border-[#2C2C32] bg-[#FCFCF9] dark:bg-[#1C1C21] text-[#222222] dark:text-[#E4E4E7] hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setStageBg((b) => (b === "light" ? "dark" : "light"))}
+            title="Toggle preview backdrop"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
+          >
+            {stageBg === "light" ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close preview"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white hover:bg-[#EFEFE4] dark:hover:bg-[#26262C] transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <div
+        ref={stageRef}
+        className={`relative flex-1 w-full overflow-auto flex items-center justify-center p-6 transition-colors ${
+          stageBg === "dark" ? "bg-[#0F0F12]" : "bg-[#EFEFE8]"
+        }`}
           style={{
             backgroundImage:
               stageBg === "dark"
@@ -755,7 +751,6 @@ function ShowcasePreviewModal({ item, onClose, onDeleted }) {
             </div>
           )}
         </div>
-      </div>
     </div>
   );
 }
