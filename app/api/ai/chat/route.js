@@ -20,12 +20,13 @@ import { buildUiUxSkillGuidance } from "@/lib/ai-ui-skills";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Perform a JSON POST directly using Node http/https so large multimodal payloads
  * never hit Next.js dev-server fetch body inspection recursion (RangeError: Maximum call stack size exceeded).
  */
-function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 180000) {
+function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 300000) {
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(payloadObj);
     const bodyBuf = Buffer.from(bodyStr, "utf8");
@@ -82,7 +83,7 @@ function postStreamNode(
   urlString,
   headers = {},
   payloadObj = {},
-  { timeoutMs = 180000, onEvent, signal = null } = {},
+  { timeoutMs = 300000, onEvent, signal = null } = {},
 ) {
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(payloadObj);
@@ -389,6 +390,7 @@ function buildSystemPrompt(canvasContext, messages = []) {
     "- `canvasContext.selection` includes the COMPLETE selected frame subtree, `canvasContext.rootFrames` summarizes every frame on the active page (`id`, `name`, `w`, `h`, `colors`, `fonts`, shallow sections), `canvasContext.pages` lists all pages, `canvasContext.components` lists all reusable Components & their variations (`V1`, `V2`, ...), and `canvasContext.pageImages` lists real image assets/URLs across all frames on the page (reuse matching images via `image: { url, assetId, fit }`). For ANY new photo needed by a reference image or prompt that is NOT in `canvasContext.pageImages`, emit `type: \"image\"` with `image: { imageQuery: \"<descriptive 3-7 word photo search>\", fit: \"cover\" }` (or `fill: { kind: \"image\", imageQuery: \"<descriptive 3-7 word photo search>\", fit: \"cover\" }`). The app automatically fetches real matching public photos from the internet! NEVER invent fake `images.unsplash.com/photo-...` URLs or leave empty gray placeholder boxes where a reference has a photo.",
     "- ON-DEMAND FULL INSPECTION OF OTHER FRAMES & PAGES: `canvasContext.pages` lists EVERY page and screen in the file. Whenever you need complete deep layers, styles, text, or SVGs from **unselected frames, other pages, or all screens across the whole file**, emit ONLY `{ \"operations\": [{ \"action\": \"inspect_nodes\", \"nodeIds\": [\"<frameId>\", \"@FrameName\"], \"pageIds\": [\"<pageId>\", \"@PageName\", \"all\"], \"reason\": \"...\" }] }` inside ```json-canvas ... ``` (or `inspect_pages`). Anchor Studio immediately returns all requested subtrees inside `canvasContext.inspectedNodes` in an automatic follow-up turn.",
     "- CRITICAL COMPLETENESS & UPGRADE RULE: When asked to upgrade or redesign an existing section (e.g. `@Metrics & Logos Band 1920`), NEVER only change its outer container background or leave existing children untouched! Either emit `replace_children` with the full upgraded child tree OR explicit `patch_node` / `replace_node` operations covering the inner cards, text, and SVGs. Put each SVG in compact single-line `svgMarkup` inside `type: \"svg\"` with explicit numeric `w`, `h`, and `viewBox`. NEVER claim in prose or `summary` that visuals or SVGs were updated unless those exact elements were emitted inside `operations`.",
+    "- CONTINUATION RULE: When the user asks to **Continue** after a truncated/partial generation, NEVER use `replace_children`, `replace_node`, or `delete_node` on the already-created frame or remove existing children! Keep every section from the first half 100% intact and ONLY **append** the remaining missing sections/children using `create_frame` (with `parentId` set to the existing container frame when adding inside it).",
     "- Format the json-canvas JSON on compact minimal lines (single-line or no excessive indentation/zero fields) so large multi-section designs finish quickly and close with ```.",
     "- Always include a short 1-2 sentence explanation outside the ```json-canvas``` fence.",
     "",
@@ -715,7 +717,7 @@ async function callAnthropic({
       },
       {
         model,
-        max_tokens: 16384,
+        max_tokens: 32768,
         system: systemPrompt,
         messages: formattedMessages,
         stream: true,
@@ -760,7 +762,7 @@ async function callAnthropic({
     },
     {
       model,
-      max_tokens: 16384,
+      max_tokens: 32768,
       system: systemPrompt,
       messages: formattedMessages,
     },

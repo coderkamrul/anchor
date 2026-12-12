@@ -2421,14 +2421,18 @@ function ChatMessageList({
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const targetRef = m.promptLayers?.[0];
+                    const targetHint = targetRef
+                      ? ` inside "${targetRef.name}" (parentId: "${targetRef.id}")`
+                      : "";
                     sendAiPrompt(
-                      "Continue and build only the remaining missing sections inside the selected frame using real images from pageImages.",
+                      `Continue from where your previous response stopped and build ONLY the remaining missing sections/elements${targetHint}. CRITICAL: DO NOT use replace_children, replace_node, or delete_node, and DO NOT remove or overwrite any sections that were already created! Keep the first half 100% intact and APPEND the missing sections using create_frame / add_node (reuse canvasContext.pageImages or imageQuery for any photos).`,
                       null,
                       m.promptLayers,
-                      [],
-                    )
-                  }
+                      Array.isArray(m.promptAttachments) ? m.promptAttachments : [],
+                    );
+                  }}
                   className="inline-flex items-center gap-1 h-6 px-2 rounded text-[10.5px] font-medium border border-[var(--line)] bg-[var(--surface-content)] hover:bg-[var(--surface-hover)] text-[var(--text-1)] shrink-0 cursor-pointer"
                 >
                   <ArrowRight size={10} />
