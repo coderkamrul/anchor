@@ -781,6 +781,155 @@ function getSelectedLayerSummaries(doc, selection) {
     .filter(Boolean);
 }
 
+function guessImageOrientation(node) {
+  const w = Number(node?.w ?? node?.size?.w?.px ?? node?.width) || 0;
+  const h = Number(node?.h ?? node?.size?.h?.px ?? node?.height) || 0;
+  if (w > 0 && h > 0) {
+    const ratio = w / h;
+    if (ratio >= 1.25) return "landscape";
+    if (ratio <= 0.8) return "portrait";
+    return "square";
+  }
+  return "";
+}
+
+function isLikelyFakeImageUrl(url) {
+  if (typeof url !== "string" || !url.trim()) return true;
+  const s = url.trim().toLowerCase();
+  return (
+    s.includes("example.com") ||
+    s.includes("placeholder") ||
+    s.includes("your-image") ||
+    s.includes("path/to/")
+  );
+}
+
+/**
+ * Walk an AI canvas payload and resolve any `imageQuery` slots (or empty `type: "image"`
+ * nodes) into real public internet photos via `/api/stock-images`.
+ */
+async function resolveAiStockImagesInPayload(payload) {
+  if (!payload || typeof payload !== "object") return 0;
+  const slots = [];
+
+  const visitFill = (fill, ownerNode) => {
+    if (!fill || typeof fill !== "object") return;
+    const isImgFill = fill.kind === "image" || Boolean(fill.imageQuery);
+    if (!isImgFill) return;
+    const q = String(fill.imageQuery || "").trim();
+    const hasValidUrl = fill.assetId || !isLikelyFakeImageUrl(fill.url);
+    if (q && !hasValidUrl) {
+      slots.push({
+        target: fill,
+        query: q,
+        orientation: guessImageOrientation(ownerNode),
+        isNodeImage: false,
+      });
+    }
+  };
+
+  const visitNode = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "image") {
+      if (!node.image || typeof node.image !== "object") node.image = {};
+      const imgObj = node.image;
+      const explicitQ = String(imgObj.imageQuery || node.imageQuery || "").trim();
+      const hasAsset = Boolean(imgObj.assetId || node.assetId);
+      const hasUrl = !isLikelyFakeImageUrl(imgObj.url || node.url);
+      if (!hasAsset && (!hasUrl || explicitQ)) {
+        const fallbackQ =
+          explicitQ ||
+          String(node.alt || node.name || "")
+            .replace(/\b(image|img|photo|picture|bg|background|card|hero|placeholder)\b/gi, " ")
+            .replace(/[-_]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (fallbackQ) {
+          slots.push({
+            target: imgObj,
+            owner: node,
+            query: fallbackQ,
+            orientation: guessImageOrientation(node),
+            isNodeImage: true,
+          });
+        }
+      }
+    }
+    if (node.fill) visitFill(node.fill, node);
+    if (Array.isArray(node.fills)) node.fills.forEach((f) => visitFill(f, node));
+    if (node.style?.fill) visitFill(node.style.fill, node);
+    if (Array.isArray(node.style?.fills)) node.style.fills.forEach((f) => visitFill(f, node));
+    if (Array.isArray(node.children)) node.children.forEach(visitNode);
+    if (node.node && typeof node.node === "object") visitNode(node.node);
+  };
+
+  if (Array.isArray(payload.operations)) {
+    for (const op of payload.operations) {
+      if (!op || typeof op !== "object") continue;
+      if (op.node) visitNode(op.node);
+      if (Array.isArray(op.nodes)) op.nodes.forEach(visitNode);
+      if (Array.isArray(op.children)) op.children.forEach(visitNode);
+      if (op.patch) visitNode(op.patch);
+      if (op.fill) visitFill(op.fill, op);
+      if (Array.isArray(op.fills)) op.fills.forEach((f) => visitFill(f, op));
+    }
+  }
+  if (Array.isArray(payload.nodes)) payload.nodes.forEach(visitNode);
+  if (Array.isArray(payload.children)) payload.children.forEach(visitNode);
+  if (payload.node) visitNode(payload.node);
+
+  if (slots.length === 0) return 0;
+
+  updateShared({ busyStage: `Finding ${slots.length} matching photo${slots.length > 1 ? "s" : ""}…` });
+
+  const cache = new Map();
+  const usedUrls = new Set();
+
+  const fetchForQuery = async (query, orientation) => {
+    const key = `${query.toLowerCase()}|${orientation}`;
+    if (cache.has(key)) return cache.get(key);
+    try {
+      const params = new URLSearchParams({ q: query, count: "5" });
+      if (orientation) params.set("orientation", orientation);
+      const res = await fetch(`/api/stock-images?${params.toString()}`);
+      if (!res.ok) {
+        cache.set(key, []);
+        return [];
+      }
+      const data = await res.json().catch(() => null);
+      const imgs = Array.isArray(data?.images) ? data.images : [];
+      cache.set(key, imgs);
+      return imgs;
+    } catch {
+      cache.set(key, []);
+      return [];
+    }
+  };
+
+  let resolvedCount = 0;
+  await Promise.all(
+    slots.map(async (slot) => {
+      const candidates = await fetchForQuery(slot.query, slot.orientation);
+      const chosen =
+        candidates.find((c) => c?.url && !usedUrls.has(c.url)) || candidates[0];
+      if (!chosen?.url) return;
+      usedUrls.add(chosen.url);
+      slot.target.url = chosen.url;
+      if (!slot.target.fit) slot.target.fit = "cover";
+      if (slot.isNodeImage) {
+        if (chosen.width > 0) slot.target.naturalWidth = chosen.width;
+        if (chosen.height > 0) slot.target.naturalHeight = chosen.height;
+        if (slot.owner) slot.owner.url = chosen.url;
+      } else {
+        slot.target.kind = "image";
+      }
+      resolvedCount += 1;
+    }),
+  );
+
+  return resolvedCount;
+}
+
 function applyPayloadToLiveCanvas(payload, preferredIds = []) {
   const st = useEditorStore.getState();
   if (!st.doc || st.previewVersionId || !payload) return null;
@@ -1045,7 +1194,7 @@ async function sendAiPrompt(
       busyLayerCount: 0,
     });
 
-    const applyParsedAndBuildMessage = (
+    const applyParsedAndBuildMessage = async (
       rawReply,
       rawThinking,
       rawThinkingMs,
@@ -1059,6 +1208,7 @@ async function sendAiPrompt(
 
       try {
         if (parsed.canvasPayload) {
+          await resolveAiStockImagesInPayload(parsed.canvasPayload);
           const resApply = applyPayloadToLiveCanvas(parsed.canvasPayload, preferredIds);
           if (resApply?.appliedCount > 0) {
             appliedCount += resApply.appliedCount;
@@ -1400,7 +1550,7 @@ async function sendAiPrompt(
     }
 
     if (!data && streamedRawContent.trim()) {
-      const recovered = applyParsedAndBuildMessage(
+      const recovered = await applyParsedAndBuildMessage(
         streamedRawContent,
         streamedThinking,
         thinkingStartedAt ? (thinkingEndedAt || Date.now()) - thinkingStartedAt : null,
@@ -1454,7 +1604,7 @@ async function sendAiPrompt(
           ? (thinkingEndedAt || Date.now()) - thinkingStartedAt
           : null;
 
-    const { assistantMsg } = applyParsedAndBuildMessage(
+    const { assistantMsg } = await applyParsedAndBuildMessage(
       data.reply,
       finalThinking,
       finalThinkingDurationMs,
