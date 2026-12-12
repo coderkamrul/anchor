@@ -2204,150 +2204,65 @@ function ImageSection({ node, tokens, assets, addAsset, patchNode, patchStyle })
         </div>
       </div>
 
-      {/* ------------------------------------------------ Overlay (matches Outline / Border + / - style) */}
+      {/* ------------------------------------------------ Overlay (reuses exact FillLayerItem UI: Color, Gradient, Image, Pattern) */}
       {(() => {
-        const ov = node.image?.overlay || {};
-        const hasOverlay = Boolean(ov.enabled !== undefined || ov.color || ov.from || ov.to);
-        const isVisible = Boolean(ov.enabled);
-        const ovKind = ov.kind === "gradient" ? "gradient" : "solid";
-        const ovOpacityPct = Math.round((ov.opacity != null ? Number(ov.opacity) : 0.4) * 100);
-        const ovAngle = Number(ov.angle ?? 180);
-        const patchOverlay = (partial) => {
-          patchNode(node.id, {
-            image: {
-              ...(node.image || {}),
-              overlay: { ...ov, ...partial },
-            },
-          });
-        };
-        const clearOverlay = () => {
+        const ov = node.image?.overlay || null;
+        const hasOverlay = Boolean(ov && typeof ov === "object");
+        const setOverlay = (nextOv) => {
           const nextImg = { ...(node.image || {}) };
-          delete nextImg.overlay;
+          if (nextOv) nextImg.overlay = nextOv;
+          else delete nextImg.overlay;
           patchNode(node.id, { image: nextImg });
         };
         const addDefaultOverlay = () => {
-          patchOverlay({
-            enabled: true,
+          setOverlay({
             kind: "solid",
             color: "#000000",
-            from: "#000000",
-            to: "transparent",
-            angle: 180,
-            opacity: 0.4,
+            alpha: 0.4,
+            visible: true,
+            blendMode: "normal",
           });
         };
-        const renderPillSlider = (label, value, min, max, unit, onChangeVal) => {
-          const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-          return (
-            <div className="flex h-[var(--row-field-h)] items-center gap-2">
-              <span className="w-12 shrink-0 text-[11px] text-[var(--text-2)]">{label}</span>
-              <div className="relative flex flex-1 items-center">
-                <div className="h-[3px] w-full rounded-full bg-[var(--line)] overflow-hidden">
-                  <div className="h-full rounded-full bg-[var(--text-2)]/70" style={{ width: `${pct}%` }} />
-                </div>
-                <div
-                  className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full border border-[var(--line)] bg-[var(--surface-content)] shadow-sm"
-                  style={{ left: `${pct}%` }}
-                />
-                <input
-                  type="range"
-                  min={min}
-                  max={max}
-                  value={value}
-                  onChange={(e) => onChangeVal(Number(e.target.value))}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
-              </div>
-              <div className="flex h-[var(--row-field-h)] w-12 shrink-0 items-center justify-end rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[11px] text-[var(--text-1)] tabular-nums">
-                {value}
-                <span className="text-[10px] text-[var(--text-2)] ml-0.5">{unit}</span>
-              </div>
-            </div>
-          );
-        };
+        const normalizedOv = hasOverlay
+          ? {
+              kind: ov.kind || "solid",
+              color: ov.color || "#000000",
+              alpha: ov.alpha != null ? ov.alpha : (ov.opacity != null ? ov.opacity : 0.4),
+              visible: ov.visible !== false && ov.enabled !== false,
+              ...ov,
+            }
+          : null;
         return (
           <div className="mt-2 pt-2 border-t border-[var(--line)]">
-            <div className="flex h-8 items-center justify-between text-xs">
+            <div className="flex h-9 items-center justify-between text-xs">
               <span className="font-medium text-[var(--text-1)]">Overlay</span>
-              {!hasOverlay ? (
+              {!hasOverlay && (
                 <button
                   type="button"
                   onClick={addDefaultOverlay}
-                  className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
+                  className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-2)] hover:text-black dark:hover:text-white transition-colors cursor-pointer"
                   title="Add overlay"
                 >
                   <Plus size={13} />
                 </button>
-              ) : (
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => patchOverlay({ enabled: !isVisible })}
-                    className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
-                    title={isVisible ? "Hide overlay" : "Show overlay"}
-                  >
-                    {isVisible ? <Eye size={12} /> : <EyeOff size={12} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearOverlay}
-                    className="flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-2)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-1)] transition-colors cursor-pointer"
-                    title="Remove overlay"
-                  >
-                    <Minus size={12} />
-                  </button>
-                </div>
               )}
             </div>
-            {hasOverlay && (
-              <div className={`mt-1.5 flex flex-col gap-2 pb-1 ${!isVisible ? "opacity-50" : ""}`}>
-                <div className="grid grid-cols-2 gap-0.5 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-panel)] p-0.5">
-                  {[
-                    { id: "solid", label: "Color" },
-                    { id: "gradient", label: "Gradient" },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => patchOverlay({ kind: tab.id, enabled: true })}
-                      className={`h-6 rounded-[calc(var(--radius-md)-2px)] text-[11px] font-medium transition-colors cursor-pointer ${
-                        ovKind === tab.id
-                          ? "bg-[var(--surface-content)] text-[var(--text-1)] shadow-2xs"
-                          : "text-[var(--text-2)] hover:text-[var(--text-1)]"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                {ovKind === "solid" ? (
-                  <InputColorRow
-                    label="Color"
-                    value={ov.color || "#000000"}
-                    defaultValue="#000000"
-                    tokens={tokens}
-                    onChange={(c) => patchOverlay({ enabled: true, kind: "solid", color: c })}
-                  />
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    <InputColorRow
-                      label="From"
-                      value={ov.from || "#000000"}
-                      defaultValue="#000000"
-                      tokens={tokens}
-                      onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", from: c })}
-                    />
-                    <InputColorRow
-                      label="To"
-                      value={ov.to || "transparent"}
-                      defaultValue="#000000"
-                      tokens={tokens}
-                      onChange={(c) => patchOverlay({ enabled: true, kind: "gradient", to: c })}
-                    />
-                    {renderPillSlider("Angle", ovAngle, 0, 360, "°", (v) => patchOverlay({ angle: v }))}
-                  </div>
-                )}
-                {renderPillSlider("Opacity", ovOpacityPct, 0, 100, "%", (v) => patchOverlay({ opacity: v / 100 }))}
+            {normalizedOv && (
+              <div className="flex flex-col gap-2.5 pb-1">
+                <FillLayerItem
+                  fill={normalizedOv}
+                  index={0}
+                  totalFills={1}
+                  tokens={tokens}
+                  assets={assets}
+                  addAsset={addAsset}
+                  onUpdate={(updated) => setOverlay({ ...updated, enabled: updated.visible !== false })}
+                  onRemove={() => setOverlay(null)}
+                  onToggleVisible={() => {
+                    const nextVis = !(normalizedOv.visible !== false);
+                    setOverlay({ ...normalizedOv, visible: nextVis, enabled: nextVis });
+                  }}
+                />
               </div>
             )}
           </div>

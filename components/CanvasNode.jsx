@@ -39,7 +39,7 @@ import {
   resolvePaint,
   resolvePaintColor,
   buildPatternFillCss,
-  buildImageOverlayCss,
+  buildImageOverlayStyle,
   buildImageMaskCss,
 } from "@/lib/model";
 import { anchorsToD, pathBounds } from "@/lib/path";
@@ -2756,7 +2756,7 @@ function applySafeTransition(styleObj, transitionCss) {
       );
     } else {
       const maskCss = buildImageMaskCss(node.image?.mask);
-      const overlayCss = buildImageOverlayCss(node.image?.overlay);
+      const overlayStyle = buildImageOverlayStyle(node.image?.overlay, tokens, assets);
       const hasMaskCrop = Boolean(maskCss);
       const maskPos = hasMaskCrop
         ? `${node.image.mask.posX ?? 50}% ${node.image.mask.posY ?? 50}%`
@@ -2778,7 +2778,7 @@ function applySafeTransition(styleObj, transitionCss) {
           style={{
             ...common,
             ...(node.mediaLoading && !common.position ? { position: "relative" } : {}),
-            ...(overlayCss ? { position: common.position || "relative" } : {}),
+            ...(overlayStyle ? { position: common.position || "relative" } : {}),
             backgroundImage: url ? `url("${url}")` : undefined,
             backgroundSize: maskScale || fitCss(fit),
             backgroundPosition: rawObjPos,
@@ -2790,13 +2790,13 @@ function applySafeTransition(styleObj, transitionCss) {
             ...(maskCss || {}),
           }}
         >
-          {overlayCss && (
+          {overlayStyle && (
             <div
               aria-hidden="true"
               style={{
                 position: "absolute",
                 inset: 0,
-                backgroundImage: overlayCss,
+                ...overlayStyle,
                 pointerEvents: "none",
                 borderRadius: "inherit",
               }}
