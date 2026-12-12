@@ -440,6 +440,60 @@ function parseDataUrl(dataUrl) {
   return { mimeType, base64 };
 }
 
+/**
+ * Ensure every image attachment has a base64 `data:` URL so multimodal providers
+ * (especially Gemini & Anthropic, which require inline base64) always receive
+ * the image — even when the client sends a cloud URL (e.g. dragged from chat
+ * history or retried after reload).
+ */
+async function resolveAttachmentImages(attachments = [], requestUrl = "", cookieHeader = "") {
+  if (!Array.isArray(attachments) || attachments.length === 0) return [];
+  let origin = "";
+  try {
+    if (requestUrl) origin = new URL(requestUrl).origin;
+  } catch {}
+  return Promise.all(
+    attachments.map(async (att) => {
+      if (!att || att.kind !== "image") return att;
+      if (att.dataUrl && String(att.dataUrl).startsWith("data:") && parseDataUrl(att.dataUrl)) {
+        return att;
+      }
+      const candidate = [att.url, att.dataUrl].find(
+        (v) => typeof v === "string" && ( /^https?:\/\//i.test(v.trim()) || v.trim().startsWith("/") ),
+      );
+      if (!candidate) return att;
+      const trimmed = candidate.trim();
+      const targetUrl = trimmed.startsWith("/")
+        ? (origin ? `${origin}${trimmed}` : "")
+        : trimmed;
+      if (!targetUrl) return att;
+      try {
+        const isSameOrigin = Boolean(origin && targetUrl.startsWith(origin));
+        const res = await fetch(targetUrl, {
+          headers: isSameOrigin && cookieHeader ? { cookie: cookieHeader } : undefined,
+          signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10000) : undefined,
+        });
+        if (!res.ok) return att;
+        const headerMime = (res.headers.get("content-type") || "").split(";")[0].trim();
+        const mimeType = headerMime.startsWith("image/")
+          ? headerMime
+          : att.mimeType || "image/png";
+        const buf = await res.arrayBuffer();
+        const base64 = Buffer.from(buf).toString("base64");
+        if (!base64) return att;
+        return {
+          ...att,
+          mimeType,
+          dataUrl: `data:${mimeType};base64,${base64}`,
+        };
+      } catch (err) {
+        console.warn("Failed to resolve remote reference image for AI:", err?.message || err);
+        return att;
+      }
+    }),
+  );
+}
+
 function formatAttachmentsText(attachments = []) {
   const parts = [];
   for (const att of attachments) {
@@ -1060,6 +1114,11 @@ export async function POST(request) {
     }
 
     const systemPrompt = buildSystemPrompt(canvasContext, validMessages);
+    const resolvedAttachments = await resolveAttachmentImages(
+      attachments,
+      request.url,
+      request.headers.get("cookie") || "",
+    );
 
     const runWithKeyFailover = async (emit = null) => {
       const keyAttempts = [];
@@ -1082,7 +1141,7 @@ export async function POST(request) {
             apiKey: trimmedKey,
             systemPrompt,
             messages: validMessages,
-            attachments,
+            attachments: resolvedAttachments,
             timeoutMs: 360000,
             stream: Boolean(emit),
             signal: request.signal,

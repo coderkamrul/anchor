@@ -894,6 +894,7 @@ async function sendAiPrompt(
       id: a.id,
       name: a.name,
       kind: a.kind,
+      mimeType: a.mimeType,
       sizeLabel: a.sizeLabel,
       url: a.url,
       dataUrl: a.kind === "image" ? a.dataUrl : undefined,
@@ -1054,6 +1055,7 @@ async function sendAiPrompt(
       const parsed = parseAiCanvasArtifacts(rawReply);
       let appliedBadge = "";
       let appliedCount = 0;
+      let applyError = "";
 
       try {
         if (parsed.canvasPayload) {
@@ -1065,6 +1067,8 @@ async function sendAiPrompt(
                 ? ` · ${resApply.failedOps.length} skipped (${resApply.failedOps[0].reason})`
                 : "";
             appliedBadge = `${resApply.summary || `Applied ${resApply.appliedCount} change(s) to canvas`}${skippedSuffix}`;
+          } else if (Array.isArray(resApply?.failedOps) && resApply.failedOps.length > 0) {
+            applyError = resApply.failedOps[0].reason || "";
           }
         }
         if (Array.isArray(parsed.svgMarkups) && parsed.svgMarkups.length > 0) {
@@ -1124,6 +1128,7 @@ async function sendAiPrompt(
           noCanvasChanges:
             !meta.partialRecovery &&
             (looksUnappliedClaim || (Boolean(parsed.canvasPayload) && appliedCount === 0)),
+          applyError,
           canvasPayload: parsed.canvasPayload || null,
           svgMarkup: parsed.svgMarkup || null,
           svgMarkups: parsed.svgMarkups || [],
@@ -2200,7 +2205,7 @@ function ChatMessageList({
             </div>
 
             {/* Structured Tool Step / Canvas Result Row */}
-            {(m.appliedBadge || m.canvasPayload || m.svgMarkup || m.htmlMarkup) && (
+            {(m.appliedBadge || (!m.noCanvasChanges && (m.canvasPayload || m.svgMarkup || m.htmlMarkup))) && (
               <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-panel)] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -2287,7 +2292,9 @@ function ChatMessageList({
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertTriangle size={12} className="text-amber-500 shrink-0" />
                   <span className="text-[11px] text-[var(--text-2)] truncate">
-                    Model replied in text only without canvas edits.
+                    {m.applyError
+                      ? `Canvas update skipped: ${m.applyError}`
+                      : "Model replied in text only without canvas edits."}
                   </span>
                 </div>
                 {m.promptText && (
