@@ -14,8 +14,10 @@ import {
   Share2,
   Sparkles,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
+import { useSession } from "@/lib/auth";
 import CanvasNode, { ExternalDocProvider, PreviewModeProvider } from "./CanvasNode";
 
 const COVER_TEMPLATES = [
@@ -402,15 +404,44 @@ function LiveCardThumbnail({ item }) {
   );
 }
 
-function ShowcasePreviewModal({ item, onClose }) {
+function ShowcasePreviewModal({ item, onClose, onDeleted }) {
+  const { user } = useSession();
   const [detail, setDetail] = useState(() => (item?.payload ? item : null));
   const [loading, setLoading] = useState(!item?.payload);
   const [stageBg, setStageBg] = useState("light");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
   const stageRef = useRef(null);
   const innerRef = useRef(null);
   const [stageBox, setStageBox] = useState({ w: 860, h: 520 });
   const [measuredSize, setMeasuredSize] = useState(null);
+
+  const ownerId = detail?.userId || detail?.author?.id || item?.userId || item?.author?.id || null;
+  const isOwner = Boolean(user?.id && ownerId && user.id === ownerId);
+
+  const handleDelete = async () => {
+    if (!item?.id || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/showcase?id=${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setDeleteError(data?.error || "Failed to remove from Showcase");
+        setDeleting(false);
+        return;
+      }
+      onDeleted?.(item.id);
+      onClose();
+    } catch {
+      setDeleteError("Network error while removing");
+      setDeleting(false);
+    }
+  };
 
   useEffect(() => {
     if (item?.payload) {
@@ -570,6 +601,55 @@ function ShowcasePreviewModal({ item, onClose }) {
           </div>
 
           <div className="flex items-center gap-2">
+            {isOwner && !confirmDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteError(null);
+                  setConfirmDelete(true);
+                }}
+                title="Remove from Showcase"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/70 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Delete</span>
+              </button>
+            )}
+
+            {isOwner && confirmDelete && (
+              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/60">
+                <span className="text-[11px] font-medium text-red-700 dark:text-red-300 pl-1">
+                  Remove from Showcase?
+                </span>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDelete}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                  <span>{deleting ? "Removing..." : "Remove"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    setDeleteError(null);
+                  }}
+                  className="px-2 py-0.5 rounded-full text-[11px] font-medium text-[#555550] dark:text-[#A1A1AA] hover:text-[#181818] dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {deleteError && (
+              <span className="text-[11px] font-medium text-red-600 dark:text-red-400 max-w-[180px] truncate" title={deleteError}>
+                {deleteError}
+              </span>
+            )}
+
             {author?.id && (
               <button
                 type="button"
@@ -918,6 +998,26 @@ export default function ShowcaseGallery({ userId = null }) {
         <ShowcasePreviewModal
           item={selectedItem}
           onClose={() => setSelectedItem(null)}
+          onDeleted={(deletedId) => {
+            const removed = items.find((it) => it.id === deletedId);
+            const nextItems = items.filter((it) => it.id !== deletedId);
+            setItems(nextItems);
+            if (removed?.author?.id) {
+              setCreators((prev) =>
+                prev
+                  .map((c) =>
+                    c.id === removed.author.id
+                      ? { ...c, componentCount: Math.max(0, (c.componentCount || 0) - 1) }
+                      : c,
+                  )
+                  .filter((c) => c.componentCount > 0),
+              );
+            }
+            if (userId && nextItems.length === 0) {
+              setNotFoundProfile(true);
+            }
+            setSelectedItem(null);
+          }}
         />
       )}
     </div>
@@ -1109,6 +1209,10 @@ export function LatestShowcaseCards() {
         <ShowcasePreviewModal
           item={selectedItem}
           onClose={() => setSelectedItem(null)}
+          onDeleted={(deletedId) => {
+            setItems((prev) => prev.filter((it) => it.id !== deletedId));
+            setSelectedItem(null);
+          }}
         />
       )}
     </>
