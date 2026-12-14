@@ -1766,6 +1766,7 @@ function LeftSidebar({ meta, fileId, setMeta, collapsed, onToggleCollapse, onOpe
       );
     }
     if (type === "shader") return <Sparkles size={13} className="shrink-0 text-[#71717A]" strokeWidth={1.4} />;
+    if (type === "video") return <VideoIcon size={13} className="shrink-0 text-[#71717A]" strokeWidth={1.4} />;
     return (
       <svg
         viewBox="0 0 16 16"
