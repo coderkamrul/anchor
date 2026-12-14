@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request) {
   try {
     const body = await request.json().catch(() => null);
-    const cycle = body?.cycle === "monthly" ? "monthly" : "yearly";
+    const rawCycle = body?.cycle ?? body?.interval;
+    const cycle = rawCycle === "monthly" ? "monthly" : "yearly";
     const origin = getPublicOrigin(request);
 
     if (!isWhopConfigured()) {

@@ -56,17 +56,18 @@ export default function PricingPage() {
       const res = await fetch("/api/billing/whop/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ interval }),
+        body: JSON.stringify({ cycle: interval }),
       });
       if (res.status === 401) {
         window.location.href = `/login?next=${encodeURIComponent("/pricing")}`;
         return;
       }
       const data = await res.json();
-      if (!res.ok || !data?.url) {
+      const targetUrl = data?.checkoutUrl || data?.url;
+      if (!res.ok || !targetUrl) {
         throw new Error(data?.error || "Unable to start checkout.");
       }
-      window.location.href = data.url;
+      window.location.href = targetUrl;
     } catch (err) {
       setCheckoutError(err?.message || "Unable to start checkout right now.");
       setCheckoutLoading(false);
