@@ -98,6 +98,7 @@ import {
   Circle,
   Type,
   Image as ImageIcon,
+  Video as VideoIcon,
   PenTool,
   Sparkles,
   MousePointer,
@@ -140,6 +141,7 @@ const TYPE_ICONS = {
   ellipse: Circle,
   text: Type,
   image: ImageIcon,
+  video: VideoIcon,
   path: PenTool,
   shader: Sparkles,
 };
@@ -150,6 +152,7 @@ const TYPE_GLYPH = {
   ellipse: "●",
   text: "T",
   image: "▦",
+  video: "▶",
   path: "✒",
   shader: "≋",
 };
@@ -3113,6 +3116,25 @@ function ToolButtons() {
         <div className={tooltipCls}>
           <span>Image</span>
           <span className={keyCls}>Upload</span>
+        </div>
+      </div>
+
+      {/* 9B. Video (Upload / YouTube / Vimeo / URL) */}
+      <div className="relative group">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("canvastool:place-video"))}
+          className={`${btnBase} ${inactiveCls}`}
+          title="Add Video (Upload or URL)"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+            <polygon points="10 9.5 15.5 12 10 14.5 10 9.5" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <div className={tooltipCls}>
+          <span>Video</span>
+          <span className={keyCls}>Media</span>
         </div>
       </div>
 

@@ -22,9 +22,15 @@ const ALLOWED_TYPES = new Map([
   ["image/gif", "gif"],
   ["image/avif", "avif"],
   ["image/svg+xml", "svg"],
+  ["video/mp4", "mp4"],
+  ["video/webm", "webm"],
+  ["video/ogg", "ogg"],
+  ["video/quicktime", "mov"],
+  ["video/x-m4v", "m4v"],
 ]);
 
 const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 
 function safeId(raw) {
   const s = String(raw ?? "").trim();
@@ -98,15 +104,17 @@ export async function POST(request) {
     const ext = ALLOWED_TYPES.get(file.type);
     if (!ext) {
       return NextResponse.json(
-        { error: "Unsupported image type" },
+        { error: "Unsupported media type" },
         { status: 400 },
       );
     }
 
+    const isVideo = file.type.startsWith("video/");
+    const maxAllowed = isVideo ? MAX_VIDEO_BYTES : MAX_BYTES;
     const buffer = Buffer.from(await file.arrayBuffer());
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_BYTES) {
+    if (buffer.byteLength === 0 || buffer.byteLength > maxAllowed) {
       return NextResponse.json(
-        { error: "Image size out of bounds" },
+        { error: isVideo ? "Video size out of bounds (max 100MB)" : "Image size out of bounds" },
         { status: 400 },
       );
     }

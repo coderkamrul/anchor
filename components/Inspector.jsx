@@ -22,6 +22,7 @@ import {
   ANIMATION_EASINGS,
   ANIMATION_PRESETS,
   ANIMATION_TRIGGERS,
+  GSAP_EASINGS,
   INTERACTION_ACTIONS,
   SEMANTIC_TAGS,
   normalizeAnimation,
@@ -40,6 +41,7 @@ import {
   resolveToken,
   sizePx,
   toHexInput,
+  parseVideoSource,
 } from "@/lib/model";
 import {
   nodeToCss,
@@ -61,7 +63,7 @@ import {
   rgbToOklch,
   normalizeCssColor,
 } from "@/lib/color";
-import { fileToAsset } from "@/lib/images";
+import { fileToAsset, videoFileToAsset } from "@/lib/images";
 import { isIgnoredOtherStyle } from "@/lib/snapshot-import";
 import { subtreeIds } from "@/lib/geometry";
 import {
@@ -1891,6 +1893,634 @@ function InspectorImagePreviewModal({ src, alt = "Image preview", onClose }) {
       />
     </div>,
     document.body,
+  );
+}
+
+function VideoInfoTip({ text }) {
+  const iconRef = useRef(null);
+  const [pos, setPos] = useState(null);
+
+  const show = () => {
+    const el = iconRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const w = 220;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const placeBelow = r.top < 110;
+    setPos({
+      left,
+      top: placeBelow ? r.bottom + 6 : r.top - 6,
+      placeBelow,
+    });
+  };
+  const hide = () => setPos(null);
+
+  return (
+    <span className="relative inline-flex items-center ml-1 align-middle">
+      <span
+        ref={iconRef}
+        tabIndex={0}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[var(--line)] text-[9px] font-semibold leading-none text-[var(--text-2)] hover:border-[var(--text-2)] hover:text-[var(--text-1)] cursor-help select-none"
+      >
+        i
+      </span>
+      {pos && typeof document !== "undefined" && createPortal(
+        <div
+          style={{
+            position: "fixed",
+            left: pos.left,
+            top: pos.top,
+            transform: pos.placeBelow ? "translateY(0)" : "translateY(-100%)",
+            width: 220,
+            zIndex: 10050,
+          }}
+          className="pointer-events-none rounded-[var(--radius-md)] border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-[10.5px] font-normal leading-snug text-zinc-100 shadow-xl"
+        >
+          {text}
+        </div>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
+function VideoSection({ node, tokens, assets, addAsset, patchNode }) {
+  const vidFileRef = useRef(null);
+  const posterFileRef = useRef(null);
+  const v = node.video || {};
+  const currentUrl = (v.assetId ? assets[v.assetId] : null) || v.url || node.src || "";
+  const parsed = parseVideoSource(currentUrl, v);
+  const [urlInput, setUrlInput] = useState(!currentUrl.startsWith("data:") ? currentUrl : "");
+  const [isUrlPromptOpen, setIsUrlPromptOpen] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const patchVideo = (patch) => {
+    patchNode(node.id, { video: { ...v, ...patch } });
+  };
+
+  const onPickVideo = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setIsUploading(true);
+    patchVideo({ uploading: true, fileName: file.name });
+    try {
+      const projectId = useEditorStore.getState().activeFileId || undefined;
+      const asset = await videoFileToAsset(file, { projectId });
+      if (typeof addAsset === "function") addAsset({ id: asset.id, dataUrl: asset.dataUrl });
+      patchVideo({
+        assetId: asset.id,
+        url: asset.remote ? asset.dataUrl : "",
+        fileName: file.name,
+        uploading: false,
+      });
+      setUrlInput(asset.remote ? asset.dataUrl : "");
+      setIsUrlPromptOpen(false);
+    } catch {
+      patchVideo({ uploading: false });
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const onPickPoster = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const projectId = useEditorStore.getState().activeFileId || undefined;
+      const asset = await fileToAsset(file, { projectId });
+      if (typeof addAsset === "function") addAsset({ id: asset.id, dataUrl: asset.dataUrl });
+      patchVideo({ posterAssetId: asset.id, poster: "" });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUrlSubmit = () => {
+    const clean = urlInput.trim();
+    patchVideo({ url: clean, assetId: undefined, fileName: undefined, uploading: false });
+    setIsUrlPromptOpen(false);
+  };
+
+  const overlayObj = v.overlay || { enabled: false, mode: "color", color: "#000000", alpha: 0.4 };
+  const overlayPaint =
+    overlayObj.mode === "gradient" && overlayObj.gradient
+      ? overlayObj.gradient
+      : overlayObj.mode === "pattern" && overlayObj.pattern
+        ? overlayObj.pattern
+        : { kind: "solid", color: overlayObj.color || "#000000", alpha: overlayObj.alpha ?? 0.4 };
+
+  const posterThumb = (v.posterAssetId ? assets[v.posterAssetId] : null) || v.poster || parsed.thumbUrl || "";
+  const isRemoteUrl = Boolean(currentUrl && !currentUrl.startsWith("data:") && !currentUrl.startsWith("blob:"));
+  const uploadingNow = isUploading || Boolean(v.uploading);
+
+  const displayTitle = uploadingNow
+    ? v.fileName || "Uploading video…"
+    : v.fileName ||
+      (parsed.kind === "youtube"
+        ? "YouTube Video"
+        : parsed.kind === "vimeo"
+          ? "Vimeo Video"
+          : currentUrl
+            ? currentUrl.split("/").pop().split("?")[0] || "Hosted Video"
+            : "Choose video…");
+
+  const subLabel = uploadingNow
+    ? "Uploading…"
+    : parsed.kind === "youtube"
+      ? "YouTube Embed"
+      : parsed.kind === "vimeo"
+        ? "Vimeo Embed"
+        : v.assetId
+          ? "Video loaded"
+          : parsed.kind === "native"
+            ? "Hosted Media"
+            : "Upload video";
+
+  return (
+    <div className="border-b border-[var(--line)] pb-3 select-none">
+      <input
+        ref={vidFileRef}
+        type="file"
+        accept="video/mp4,video/webm,video/ogg,video/quicktime,video/*"
+        className="hidden"
+        onChange={onPickVideo}
+      />
+      <input
+        ref={posterFileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={onPickPoster}
+      />
+      <div className="flex h-9 items-center justify-between text-xs">
+        <span className="font-medium text-[var(--text-1)]">Video</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setIsUrlPromptOpen((prev) => {
+                const next = !prev;
+                if (next && !urlInput && isRemoteUrl) setUrlInput(currentUrl);
+                return next;
+              });
+            }}
+            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            URL
+          </button>
+          <button
+            type="button"
+            onClick={() => vidFileRef.current?.click()}
+            className="rounded px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            Replace
+          </button>
+        </div>
+      </div>
+
+      {isUrlPromptOpen && (
+        <div className="mb-2 flex items-center gap-1">
+          <input
+            type="text"
+            placeholder="YouTube, Vimeo, or .mp4/.webm URL"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleUrlSubmit();
+              if (e.key === "Escape") setIsUrlPromptOpen(false);
+            }}
+            className="flex-1 h-7 rounded border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] placeholder-[var(--text-2)] focus:outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="button"
+            onClick={handleUrlSubmit}
+            className="h-7 px-2 rounded bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            Apply
+          </button>
+        </div>
+      )}
+
+      {/* Thumbnail + Info + Fit (matches ImageSection) */}
+      <div className="flex items-center justify-between gap-2 mt-1 mb-2.5">
+        <div className="flex items-center min-w-0 flex-1">
+          <div
+            onClick={() => vidFileRef.current?.click()}
+            className="relative w-10 h-10 rounded-[var(--radius-sm)] border border-[var(--line)] overflow-hidden shrink-0 group/thumb cursor-pointer bg-zinc-900 shadow-2xs"
+            title="Click to upload or replace video"
+          >
+            {uploadingNow ? (
+              <div className="relative w-full h-full bg-zinc-800 overflow-hidden flex items-center justify-center">
+                <div
+                  className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                  style={{ animation: "anchor-vid-shimmer 1.2s ease-in-out infinite" }}
+                />
+                <style>{`@keyframes anchor-vid-shimmer { 100% { transform: translateX(200%); } }`}</style>
+              </div>
+            ) : posterThumb ? (
+              <div
+                className="w-full h-full bg-cover bg-center"
+                style={{ backgroundImage: `url(${posterThumb})` }}
+              />
+            ) : parsed.kind === "native" && currentUrl ? (
+              <video
+                src={currentUrl}
+                muted
+                playsInline
+                className="w-full h-full object-cover pointer-events-none"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-zinc-400">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                  <polygon points="8 5 19 12 8 19 8 5" />
+                </svg>
+              </div>
+            )}
+            <div className="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 transition-opacity">
+              <span className="text-[10px] font-medium text-white tracking-wide">Change</span>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 min-w-0 flex flex-col justify-center ml-2.5 cursor-pointer"
+            onClick={() => vidFileRef.current?.click()}
+            title="Click to upload or replace video"
+          >
+            <span className="text-xs font-normal text-[var(--text-1)] truncate leading-tight hover:text-[var(--accent)] transition-colors">
+              {displayTitle}
+            </span>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="text-[11px] font-normal text-[#4f80ff] leading-tight">
+                {subLabel}
+              </span>
+              {isRemoteUrl && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setUrlInput(currentUrl);
+                    setIsUrlPromptOpen(true);
+                  }}
+                  className="text-[10px] text-[var(--text-2)] hover:text-[var(--text-1)] underline decoration-dotted transition-colors cursor-pointer"
+                  title="Edit video URL"
+                >
+                  URL
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {currentUrl && (
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              title="Preview video"
+              aria-label="Preview video"
+              className="h-[var(--row-field-h)] w-[var(--row-field-h)] flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:border-[var(--text-2)] transition-colors cursor-pointer shrink-0"
+            >
+              <Eye size={13} />
+            </button>
+          )}
+          <select
+            value={v.fit || "cover"}
+            onChange={(e) => patchVideo({ fit: e.target.value })}
+            className="h-[var(--row-field-h)] shrink-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs font-medium text-[var(--text-1)] hover:border-[var(--text-2)] focus:border-[var(--accent)] outline-none cursor-pointer transition-colors"
+          >
+            <option value="cover">Cover</option>
+            <option value="contain">Contain</option>
+            <option value="fill">Fill</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Poster & Playback Speed */}
+      <div className="grid grid-cols-2 gap-1.5 mb-2.5">
+        <div className="flex flex-col gap-1">
+          <span className="inline-flex items-center text-[10px] text-[var(--text-2)]">
+            Poster
+            <VideoInfoTip text="Thumbnail image shown before the video loads or plays. Paste an image URL or click Img to upload." />
+          </span>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              placeholder="Poster URL"
+              value={v.poster || ""}
+              onChange={(e) => patchVideo({ poster: e.target.value, posterAssetId: undefined })}
+              className="h-7 w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-[11px] text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
+            />
+            <button
+              type="button"
+              onClick={() => posterFileRef.current?.click()}
+              className="h-7 shrink-0 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-1.5 text-[10px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              title="Upload poster image"
+            >
+              Img
+            </button>
+          </div>
+        </div>
+        <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+          <span className="inline-flex items-center">
+            Speed
+            <VideoInfoTip text="Normal playback speed (0.5x–2x). Ignored when Scroll-Play is turned On." />
+          </span>
+          <select
+            value={v.playbackRate ?? 1}
+            onChange={(e) => patchVideo({ playbackRate: Number(e.target.value) || 1 })}
+            className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+          >
+            <option value={0.5}>0.5x</option>
+            <option value={0.75}>0.75x</option>
+            <option value={1}>1x (Normal)</option>
+            <option value={1.25}>1.25x</option>
+            <option value={1.5}>1.5x</option>
+            <option value={2}>2x</option>
+          </select>
+        </label>
+      </div>
+
+      {/* Sleek Playback Pill Toggles */}
+      <div className="mb-2.5">
+        <div className="mb-1 inline-flex items-center text-[10px] text-[var(--text-2)]">
+          Playback
+          <VideoInfoTip text="Autoplay starts automatically (browsers require Muted). Inline keeps video inside the page on mobile instead of fullscreen." />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {[
+            ["autoplay", "Autoplay", true],
+            ["loop", "Loop", true],
+            ["muted", "Muted", true],
+            ["controls", "Controls", false],
+            ["playsInline", "Inline", true],
+          ].map(([key, label, def]) => {
+            const active = v[key] !== undefined ? Boolean(v[key]) : def;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => patchVideo({ [key]: !active })}
+                className={`rounded-[var(--radius-sm)] border px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Scroll-Playing Video (GSAP ScrollTrigger) */}
+      <div className="border-t border-[var(--line)] pt-2.5 mb-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center text-[11px] font-medium text-[var(--text-1)]">
+            Scroll-Play Video
+            <VideoInfoTip text="Plays the video frame-by-frame as you scroll (like Apple product pages). Works with uploaded or direct .mp4/.webm videos." />
+          </span>
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => patchVideo({ scrollPlay: false })}
+              className={`rounded-[var(--radius-sm)] px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                !v.scrollPlay
+                  ? "bg-[var(--surface-hover)] text-[var(--text-1)] shadow-2xs"
+                  : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+              }`}
+            >
+              Off
+            </button>
+            <button
+              type="button"
+              onClick={() => patchVideo({ scrollPlay: true })}
+              className={`rounded-[var(--radius-sm)] px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                v.scrollPlay
+                  ? "bg-[var(--accent)] text-white shadow-2xs"
+                  : "text-[var(--text-2)] hover:text-[var(--text-1)]"
+              }`}
+            >
+              On
+            </button>
+          </div>
+        </div>
+        {v.scrollPlay && (
+          <div className="mt-2.5 flex flex-col gap-2">
+            {/* Framer / Webflow-style Quick Toggles: Smooth, Pin, Reverse */}
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                title="Smoothly eases video frames so scrolling feels silky instead of choppy"
+                onClick={() => patchVideo({ scrollSmooth: v.scrollSmooth === false })}
+                className={`rounded-[var(--radius-sm)] border px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                  v.scrollSmooth !== false
+                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {v.scrollSmooth !== false ? "Smooth ✓" : "Smooth"}
+              </button>
+              <button
+                type="button"
+                title="Freezes the video on screen while scrolling through Trigger End distance"
+                onClick={() => {
+                  const nextPin = !v.scrollPin;
+                  const patch = { scrollPin: nextPin };
+                  if (nextPin) {
+                    if (!v.scrollStart || v.scrollStart === "top bottom") patch.scrollStart = "top top";
+                    if (!v.scrollEnd || v.scrollEnd === "bottom top") patch.scrollEnd = "+=1500";
+                  }
+                  patchVideo(patch);
+                }}
+                className={`rounded-[var(--radius-sm)] border px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                  v.scrollPin
+                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {v.scrollPin ? "Pin Video ✓" : "Pin Video"}
+              </button>
+              <button
+                type="button"
+                title="Plays the video backwards as the user scrolls down"
+                onClick={() => patchVideo({ scrollReverse: !v.scrollReverse })}
+                className={`rounded-[var(--radius-sm)] border px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                  v.scrollReverse
+                    ? "border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]"
+                    : "border-[var(--line)] bg-[var(--surface-content)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                {v.scrollReverse ? "Reverse ✓" : "Reverse"}
+              </button>
+            </div>
+
+            {/* Smooth Damping Slider */}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-[10px] text-[var(--text-2)]">
+                <span className="inline-flex items-center">
+                  Smoothness
+                  <VideoInfoTip text="How long the video takes to glide to your scroll position. 0.8s–1.8s feels silky; 0.2s is instant." />
+                </span>
+                <span className="tabular-nums text-[var(--text-1)]">{(v.scrollScrub ?? 1.0).toFixed(2)}s</span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={3}
+                step={0.05}
+                value={v.scrollScrub ?? 1.0}
+                onChange={(e) => patchVideo({ scrollScrub: Number(e.target.value) })}
+                className="w-full accent-[var(--accent)] cursor-pointer"
+              />
+            </div>
+
+            {/* Trigger Start / End */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                <span className="inline-flex items-center">
+                  Start Point
+                  <VideoInfoTip text="When scrubbing starts ('video viewport'). 'top top' = when video top hits screen top. 'top bottom' = when it enters screen." />
+                </span>
+                <input
+                  type="text"
+                  value={v.scrollStart || "top bottom"}
+                  onChange={(e) => patchVideo({ scrollStart: e.target.value })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                <span className="inline-flex items-center">
+                  Scroll Length
+                  <VideoInfoTip text="How far to scroll before video ends. '+=1500' = 1500px of scroll (larger = slower playback). 'bottom top' = until video leaves." />
+                </span>
+                <input
+                  type="text"
+                  value={v.scrollEnd || "bottom top"}
+                  onChange={(e) => patchVideo({ scrollEnd: e.target.value })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                />
+              </label>
+            </div>
+
+            {/* Clip Range (% of video) */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                <span className="inline-flex items-center">
+                  Start Clip (%)
+                  <VideoInfoTip text="Percentage of the video to start from (e.g. 10 skips the first 10%)." />
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={v.scrollStartPct ?? 0}
+                  onChange={(e) => patchVideo({ scrollStartPct: Math.max(0, Math.min(99, Number(e.target.value) || 0)) })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                <span className="inline-flex items-center">
+                  End Clip (%)
+                  <VideoInfoTip text="Percentage of the video to finish at (e.g. 85 stops before the outro)." />
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={v.scrollEndPct ?? 100}
+                  onChange={(e) => patchVideo({ scrollEndPct: Math.max(1, Math.min(100, Number(e.target.value) || 100)) })}
+                  className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Video Overlay */}
+      <div className="border-t border-[var(--line)] pt-2">
+        <div className="flex h-7 items-center justify-between text-xs">
+          <span className="inline-flex items-center font-medium text-[var(--text-1)]">
+            Overlay
+            <VideoInfoTip text="Adds a color, gradient, or pattern tint over the video to improve text contrast." />
+          </span>
+          <button
+            type="button"
+            onClick={() => patchVideo({ overlay: { ...overlayObj, enabled: !overlayObj.enabled } })}
+            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+          >
+            {overlayObj.enabled ? "Remove" : "+ Add"}
+          </button>
+        </div>
+        {overlayObj.enabled && (
+          <div className="mt-1">
+            <FillLayerItem
+              layer={overlayPaint}
+              tokens={tokens}
+              canRemove={false}
+              onChange={(nextPaint) => {
+                if (nextPaint.kind === "gradient") {
+                  patchVideo({ overlay: { ...overlayObj, enabled: true, mode: "gradient", gradient: nextPaint } });
+                } else if (nextPaint.kind === "pattern") {
+                  patchVideo({ overlay: { ...overlayObj, enabled: true, mode: "pattern", pattern: nextPaint } });
+                } else {
+                  patchVideo({ overlay: { ...overlayObj, enabled: true, mode: "color", color: nextPaint.color, alpha: nextPaint.alpha ?? 1 } });
+                }
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Video Lightbox Preview */}
+      {previewOpen && currentUrl && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/85 backdrop-blur-sm p-6"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(false)}
+            aria-label="Close preview"
+            className="fixed top-5 right-5 z-[10001] w-10 h-10 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+          <div
+            className="relative max-w-[90vw] max-h-[85vh] w-[900px] aspect-video rounded-xl overflow-hidden shadow-2xl border border-white/15 bg-black flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {parsed.kind === "youtube" || parsed.kind === "vimeo" ? (
+              <iframe
+                src={parsed.embedUrl}
+                title={displayTitle}
+                allow="autoplay; fullscreen; picture-in-picture"
+                allowFullScreen
+                className="w-full h-full border-0"
+              />
+            ) : (
+              <video
+                src={parsed.url}
+                poster={posterThumb || undefined}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+              />
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }
 
@@ -5558,19 +6188,103 @@ function WebsiteFeaturesSection({ node, doc, patchNode }) {
               </label>
             </div>
 
-            {anim?.trigger === "parallax" ? (
+            {anim?.trigger === "parallax" && !(anim?.preset === "scroll-scrub" || anim?.useGsap) ? (
               <label className="flex flex-col gap-1 text-[10.5px] text-[var(--text-2)]">
-                Parallax Speed (-1.5 to 1.5)
+                Parallax Speed (-2.5 to 2.5)
                 <input
                   type="number"
-                  min={-1.5}
-                  max={1.5}
+                  min={-2.5}
+                  max={2.5}
                   step={0.05}
                   value={anim?.speed ?? 0.35}
-                  onChange={(e) => updateAnim({ enabled: true, speed: Math.max(-1.5, Math.min(1.5, Number(e.target.value) || 0)) })}
+                  onChange={(e) => updateAnim({ enabled: true, speed: Math.max(-2.5, Math.min(2.5, Number(e.target.value) || 0)) })}
                   className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none"
                 />
               </label>
+            ) : (anim?.preset === "scroll-scrub" || anim?.preset === "gsap-reveal" || anim?.useGsap) ? (
+              <div className="flex flex-col gap-2 pt-0.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    From X (px)
+                    <input type="number" step={10} value={anim?.fromX ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, fromX: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    To X (px)
+                    <input type="number" step={10} value={anim?.toX ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, toX: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    From Y (px)
+                    <input type="number" step={10} value={anim?.fromY ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, fromY: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    To Y (px)
+                    <input type="number" step={10} value={anim?.toY ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, toY: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    From Scale
+                    <input type="number" step={0.05} value={anim?.fromScale ?? 1} onChange={(e) => updateAnim({ enabled: true, useGsap: true, fromScale: Number(e.target.value) || 1 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    To Scale
+                    <input type="number" step={0.05} value={anim?.toScale ?? 1} onChange={(e) => updateAnim({ enabled: true, useGsap: true, toScale: Number(e.target.value) || 1 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    From Rotate (°)
+                    <input type="number" step={2} value={anim?.fromRotate ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, fromRotate: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    To Rotate (°)
+                    <input type="number" step={2} value={anim?.toRotate ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, toRotate: Number(e.target.value) || 0 })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    From Opacity
+                    <input type="number" min={0} max={1} step={0.05} value={anim?.fromOpacity ?? 1} onChange={(e) => updateAnim({ enabled: true, useGsap: true, fromOpacity: Math.max(0, Math.min(1, Number(e.target.value))) })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    To Opacity
+                    <input type="number" min={0} max={1} step={0.05} value={anim?.toOpacity ?? 1} onChange={(e) => updateAnim({ enabled: true, useGsap: true, toOpacity: Math.max(0, Math.min(1, Number(e.target.value))) })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    Trigger Start
+                    <input type="text" value={anim?.start || "top 85%"} onChange={(e) => updateAnim({ enabled: true, useGsap: true, start: e.target.value })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    Trigger End
+                    <input type="text" value={anim?.end || "bottom 15%"} onChange={(e) => updateAnim({ enabled: true, useGsap: true, end: e.target.value })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    Scrub (s)
+                    <input type="number" min={0} max={5} step={0.1} value={anim?.scrub === false ? 0 : (anim?.scrub ?? 0.6)} onChange={(e) => updateAnim({ enabled: true, useGsap: true, scrub: Number(e.target.value) })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                    Stagger (ms)
+                    <input type="number" min={0} max={1000} step={20} value={anim?.stagger ?? 0} onChange={(e) => updateAnim({ enabled: true, useGsap: true, stagger: Math.max(0, Number(e.target.value) || 0) })} className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none" />
+                  </label>
+                </div>
+                <label className="flex flex-col gap-1 text-[10px] text-[var(--text-2)]">
+                  GSAP Ease
+                  <select
+                    value={anim?.gsapEase || "none"}
+                    onChange={(e) => updateAnim({ enabled: true, useGsap: true, gsapEase: e.target.value })}
+                    className="h-7 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface-content)] px-2 text-xs text-[var(--text-1)] outline-none cursor-pointer"
+                  >
+                    {GSAP_EASINGS.map((ge) => (
+                      <option key={ge.id} value={ge.id}>{ge.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-[11px] text-[var(--text-2)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(anim?.pin)}
+                    onChange={(e) => updateAnim({ enabled: true, useGsap: true, pin: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                  <span>Pin element during ScrollTrigger</span>
+                </label>
+              </div>
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -10391,6 +11105,17 @@ export default function Inspector() {
           addAsset={useEditorStore.getState().addAsset}
           patchNode={patchNode}
           patchStyle={patchStyle}
+        />
+      )}
+
+      {/* ------------------------------------------------ Video */}
+      {node.type === "video" && (
+        <VideoSection
+          node={node}
+          tokens={tokens}
+          assets={doc.assets ?? {}}
+          addAsset={useEditorStore.getState().addAsset}
+          patchNode={patchNode}
         />
       )}
 

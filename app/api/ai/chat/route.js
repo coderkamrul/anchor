@@ -20,13 +20,13 @@ import { buildUiUxSkillGuidance } from "@/lib/ai-ui-skills";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 600;
 
 /**
  * Perform a JSON POST directly using Node http/https so large multimodal payloads
  * never hit Next.js dev-server fetch body inspection recursion (RangeError: Maximum call stack size exceeded).
  */
-function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 300000) {
+function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 480000) {
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(payloadObj);
     const bodyBuf = Buffer.from(bodyStr, "utf8");
@@ -83,7 +83,7 @@ function postStreamNode(
   urlString,
   headers = {},
   payloadObj = {},
-  { timeoutMs = 300000, onEvent, signal = null } = {},
+  { timeoutMs = 480000, onEvent, signal = null } = {},
 ) {
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(payloadObj);
@@ -530,7 +530,7 @@ async function callOpenAICompatible({
   systemPrompt,
   messages,
   attachments,
-  timeoutMs = 180000,
+  timeoutMs = 480000,
   stream = false,
   onThinkingDelta = null,
   onContentDelta = null,
@@ -666,7 +666,7 @@ async function callAnthropic({
   systemPrompt,
   messages,
   attachments,
-  timeoutMs = 180000,
+  timeoutMs = 480000,
   stream = false,
   onThinkingDelta = null,
   onContentDelta = null,
@@ -731,7 +731,7 @@ async function callAnthropic({
       },
       {
         model,
-        max_tokens: 32768,
+        max_tokens: /claude-(?:sonnet-4|opus-4|3-7)/i.test(String(model || "")) ? 64000 : 32768,
         system: systemPrompt,
         messages: formattedMessages,
         stream: true,
@@ -814,7 +814,7 @@ async function callGemini({
   systemPrompt,
   messages,
   attachments,
-  timeoutMs = 180000,
+  timeoutMs = 480000,
   stream = false,
   disableThinking = false,
   onThinkingDelta = null,
@@ -1001,7 +1001,7 @@ async function invokeProvider({
   systemPrompt,
   messages,
   attachments,
-  timeoutMs = 180000,
+  timeoutMs = 480000,
   stream = false,
   disableThinking = false,
   onThinkingDelta = null,
@@ -1327,12 +1327,24 @@ export async function POST(request) {
               // client closed stream
             }
           };
+          const keepaliveTimer = setInterval(() => {
+            try {
+              controller.enqueue(encoder.encode(": keepalive\n\n"));
+            } catch {
+              clearInterval(keepaliveTimer);
+            }
+          }, 15000);
           emit({ type: "stage", stage: "Thinking…" });
-          const outcome = await runWithKeyFailover(emit);
-          if (outcome.ok) {
+          let outcome;
+          try {
+            outcome = await runWithKeyFailover(emit);
+          } finally {
+            clearInterval(keepaliveTimer);
+          }
+          if (outcome?.ok) {
             emit({ type: "done", ...outcome });
           } else {
-            emit({ type: "error", ...outcome });
+            emit({ type: "error", ...(outcome || { ok: false, error: "Stream failed" }) });
           }
           try {
             controller.close();

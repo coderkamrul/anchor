@@ -1690,6 +1690,52 @@ export default function Viewport() {
     return () => window.removeEventListener("canvastool:place-image", handler);
   }, []);
 
+  // The toolbar's Video button (EditorShell) inserts a video node immediately.
+  useEffect(() => {
+    const handler = () => {
+      const st = useEditorStore.getState();
+      const selId = st.selection?.[0];
+      const selNode = selId ? st.doc.nodes[selId] : null;
+      const parentId = selNode?.type === "frame" ? selNode.id : selNode?.parentId || null;
+      const centre = G.screenToCanvas(st.viewport, {
+        x: st.canvasSize.w / 2,
+        y: st.canvasSize.h / 2,
+      });
+      const w = 640;
+      const h = 360;
+      const rect = {
+        x: Math.round(centre.x - w / 2),
+        y: Math.round(centre.y - h / 2),
+        w,
+        h,
+      };
+      const node = createNode(st.doc, "video", rect, parentId);
+      node.name = "Video";
+      node.video = {
+        url: "",
+        poster: "",
+        fit: "cover",
+        autoplay: true,
+        loop: true,
+        muted: true,
+        controls: false,
+        playsInline: true,
+        playbackRate: 1,
+        scrollPlay: false,
+        scrollStart: "top bottom",
+        scrollEnd: "bottom top",
+        scrollScrub: 0.35,
+        scrollPin: false,
+      };
+      st.addNode(node);
+      st.setSelection([node.id]);
+      st.setActiveTool("move");
+      st.showToast({ message: "Video added — upload or paste URL in the right sidebar" });
+    };
+    window.addEventListener("canvastool:place-video", handler);
+    return () => window.removeEventListener("canvastool:place-video", handler);
+  }, []);
+
   const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
   const dragCounterRef = useRef(0);
 

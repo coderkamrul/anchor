@@ -41,6 +41,7 @@ import {
   buildPatternFillCss,
   buildImageOverlayStyle,
   buildImageMaskCss,
+  parseVideoSource,
 } from "@/lib/model";
 import { anchorsToD, pathBounds } from "@/lib/path";
 import ShaderNode from "./ShaderNode";
@@ -2732,19 +2733,26 @@ function applySafeTransition(styleObj, transitionCss) {
       </div>
     );
   } else if (node.type === "image" || node.type === "video") {
-    // Paints asset as background or as HTML5 video element when source is video
+    // Paints asset as background or as HTML5 video / YouTube / Vimeo embed when source is video
     const imgFill = node.style?.fills?.find((f) => f && f.kind === "image" && f.visible !== false) || (node.style?.fill?.kind === "image" ? node.style.fill : null);
-    const url = (node.image ? (assets[node.image.assetId] || node.image.url) : null)
+    const vidCfg = node.video || {};
+    const url = (vidCfg.assetId ? assets[vidCfg.assetId] : null)
+      || vidCfg.url
+      || (node.image ? (assets[node.image.assetId] || node.image.url) : null)
       || (imgFill ? (assets[imgFill.assetId] || imgFill.url) : null)
       || node.src
-      || (node.video?.url || node.style?.fill?.url || undefined);
-    const fit = imgFill?.fit || node.image?.fit || node.style?.fill?.fit || "cover";
-    const isVideoFile = url && (/\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url) || node.type === "video");
-    if (url && !isVideoFile && !node.image?.naturalWidth) {
+      || node.style?.fill?.url
+      || undefined;
+    const fit = vidCfg.fit || imgFill?.fit || node.image?.fit || node.style?.fill?.fit || "cover";
+    const isVideoNode = node.type === "video" || (url && /\.(mp4|webm|ogg|mov|m4v)(\?.*)?$/i.test(url));
+    if (url && !isVideoNode && !node.image?.naturalWidth) {
       probeImageIntrinsicSize(url, node.id);
     }
 
-    if (isVideoFile) {
+    if (isVideoNode) {
+      const parsedVid = parseVideoSource(url, vidCfg);
+      const vidOverlayStyle = buildImageOverlayStyle(vidCfg.overlay || node.image?.overlay, tokens, assets);
+      const posterUrl = (vidCfg.posterAssetId ? assets[vidCfg.posterAssetId] : null) || vidCfg.poster || node.poster || undefined;
       body = (
         <div
           data-node-id={node.id}
@@ -2755,22 +2763,79 @@ function applySafeTransition(styleObj, transitionCss) {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            position: common.position || "relative",
+            background: common.background || "#09090B",
           }}
         >
-          <video
-            src={url}
-            autoPlay
-            muted
-            loop
-            playsInline
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: fit === "tile" ? "none" : fitCss(fit),
-              pointerEvents: "none",
-              display: "block",
-            }}
-          />
+          {vidCfg.uploading ? (
+            <div className="relative w-full h-full flex flex-col items-center justify-center gap-2 overflow-hidden bg-zinc-900 text-zinc-300 select-none pointer-events-none">
+              <div
+                className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/15 to-transparent"
+                style={{ animation: "anchor-canvas-shimmer 1.4s ease-in-out infinite" }}
+              />
+              <style>{`@keyframes anchor-canvas-shimmer { 100% { transform: translateX(200%); } }`}</style>
+              <div className="relative z-10 w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center animate-pulse">
+                <Play size={16} className="text-white/80 ml-0.5" />
+              </div>
+              <span className="relative z-10 text-[12px] font-medium text-zinc-200">
+                Uploading video…
+              </span>
+              {vidCfg.fileName && (
+                <span className="relative z-10 text-[10.5px] text-zinc-400 max-w-[80%] truncate">
+                  {vidCfg.fileName}
+                </span>
+              )}
+            </div>
+          ) : parsedVid.kind === "empty" ? (
+            <div className="flex flex-col items-center justify-center gap-2 text-zinc-400 select-none pointer-events-none px-4 text-center">
+              <div className="w-11 h-11 rounded-full bg-white/10 border border-white/15 flex items-center justify-center">
+                <Play size={18} className="text-white ml-0.5" />
+              </div>
+              <span className="text-[12px] font-medium text-zinc-200">Video</span>
+              <span className="text-[10.5px] text-zinc-400">Upload file or paste YouTube / Vimeo / MP4 URL</span>
+            </div>
+          ) : parsedVid.kind === "youtube" || parsedVid.kind === "vimeo" ? (
+            <iframe
+              src={parsedVid.embedUrl}
+              title={node.name || "Video"}
+              allow="autoplay; fullscreen; picture-in-picture"
+              allowFullScreen
+              style={{
+                width: "100%",
+                height: "100%",
+                border: "none",
+                display: "block",
+                pointerEvents: isPreviewMode ? "auto" : "none",
+              }}
+            />
+          ) : (
+            <video
+              src={parsedVid.url}
+              poster={posterUrl}
+              autoPlay={vidCfg.autoplay !== false && !vidCfg.scrollPlay}
+              muted={vidCfg.muted !== false}
+              loop={vidCfg.loop !== false}
+              controls={Boolean(vidCfg.controls)}
+              playsInline={vidCfg.playsInline !== false}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: fit === "tile" ? "none" : fitCss(fit),
+                pointerEvents: isPreviewMode && vidCfg.controls ? "auto" : "none",
+                display: "block",
+              }}
+            />
+          )}
+          {vidOverlayStyle && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                ...vidOverlayStyle,
+              }}
+            />
+          )}
         </div>
       );
     } else {

@@ -1141,24 +1141,24 @@ async function sendAiPrompt(
       if (!controller) return;
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
-        timeoutReason = "Timed out waiting for response (150s without activity).";
+        timeoutReason = "Timed out waiting for response (300s without activity).";
         try {
           controller.abort();
         } catch {
           // ignore
         }
-      }, 150000);
+      }, 300000);
     };
     resetIdleTimer();
     const maxTotalTimeout = controller
       ? setTimeout(() => {
-          timeoutReason = "Generation exceeded maximum 8-minute streaming limit.";
+          timeoutReason = "Generation exceeded maximum 15-minute streaming limit.";
           try {
             controller.abort();
           } catch {
             // ignore
           }
-        }, 480000)
+        }, 900000)
       : null;
 
     let res = null;
