@@ -103,8 +103,11 @@ let sharedState = {
   busyActionCount: 0,
   busyLayerCount: 0,
   busyTargetedLayers: [],
+  busyPlan: [],
   historyExpanded: true,
   previewImage: null,
+  previewText: null,
+  buildMode: "fast",
 };
 let activeRequestId = 0;
 let stoppedRequestId = 0;
@@ -209,6 +212,118 @@ function AiImagePreviewModal() {
         className="max-w-[92vw] max-h-[88vh] object-contain rounded-lg shadow-2xl select-none"
         onClick={(e) => e.stopPropagation()}
       />
+    </div>
+  );
+}
+
+function AiTextPreviewModal() {
+  const { previewText } = useSharedAiState();
+  const [draftText, setDraftText] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!previewText) return;
+    setDraftText(String(previewText.textContent || ""));
+    setCopied(false);
+    const onKey = (e) => {
+      if (e.key === "Escape") updateShared({ previewText: null });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewText]);
+
+  if (!previewText) return null;
+  const lineCount = draftText ? draftText.split(/\r?\n/).length : 0;
+
+  const handleSave = () => {
+    if (!previewText.editable || !previewText.id) {
+      updateShared({ previewText: null });
+      return;
+    }
+    const nextSizeLabel = `${lineCount} lines · ${(draftText.length / 1024).toFixed(1)}KB`;
+    updateShared((prev) => ({
+      ...prev,
+      attachments: prev.attachments.map((a) =>
+        a.id === previewText.id ? { ...a, textContent: draftText, sizeLabel: nextSizeLabel } : a,
+      ),
+      previewText: null,
+    }));
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={previewText.name || "Text attachment"}
+      onClick={() => updateShared({ previewText: null })}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--line)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Paperclip size={14} className="text-[var(--accent)] shrink-0" />
+            <span className="text-xs font-semibold text-[var(--text-1)] truncate">
+              {previewText.name || "pasted-prompt.txt"}
+            </span>
+            <span className="text-[10.5px] text-[var(--text-2)] shrink-0">
+              {lineCount} lines · {draftText.length} chars
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => updateShared({ previewText: null })}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="p-3">
+          <textarea
+            value={draftText}
+            readOnly={!previewText.editable}
+            onChange={(e) => setDraftText(e.target.value)}
+            rows={16}
+            className="w-full rounded-lg border border-[var(--line)] bg-[var(--surface-content)] p-3 font-mono text-[11.5px] leading-relaxed text-[var(--text-1)] outline-none focus:border-[var(--accent)] resize-y"
+          />
+        </div>
+
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[var(--line)] bg-[var(--surface-content)]">
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(draftText).catch(() => {});
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface-panel)] text-[11px] font-medium text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+          >
+            {copied ? <Check size={11} /> : <Copy size={11} />}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateShared({ previewText: null })}
+              className="h-7 px-3 rounded-lg border border-[var(--line)] text-[11px] font-medium text-[var(--text-2)] hover:text-[var(--text-1)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              {previewText.editable ? "Cancel" : "Close"}
+            </button>
+            {previewText.editable && (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="h-7 px-3 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] text-[11px] font-medium hover:opacity-90 cursor-pointer"
+              >
+                Save Changes
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -408,8 +523,11 @@ const SERVER_SNAPSHOT = {
   busyActionCount: 0,
   busyLayerCount: 0,
   busyTargetedLayers: [],
+  busyPlan: [],
   historyExpanded: true,
   previewImage: null,
+  previewText: null,
+  buildMode: "fast",
 };
 
 function updateShared(patch) {
@@ -488,11 +606,33 @@ function readFileAsAttachment(file, fileId = null) {
   return new Promise((resolve) => {
     const isSvg =
       file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg");
+    const isText =
+      file.type === "text/plain" ||
+      file.type === "text/markdown" ||
+      /\.(txt|md)$/i.test(file.name);
     const sizeLabel =
       file.size >= 1024 * 1024
         ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
         : `${Math.max(1, Math.round(file.size / 1024))} KB`;
     const attId = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+    if (isText) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const textContent = String(reader.result || "");
+        const lines = textContent.split(/\r?\n/).length;
+        resolve({
+          id: attId,
+          name: file.name,
+          kind: "text",
+          mimeType: "text/plain",
+          sizeLabel: `${lines} lines · ${sizeLabel}`,
+          textContent,
+        });
+      };
+      reader.readAsText(file);
+      return;
+    }
 
     if (isSvg) {
       const reader = new FileReader();
@@ -930,6 +1070,40 @@ async function resolveAiStockImagesInPayload(payload) {
   return resolvedCount;
 }
 
+function extractInitialBuildPlan(promptText = "", attachments = []) {
+  const combined = [
+    String(promptText || ""),
+    ...(Array.isArray(attachments)
+      ? attachments.filter((a) => a?.kind === "text" && a?.textContent).map((a) => a.textContent)
+      : []),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const lines = combined.split(/\r?\n/);
+  const headings = [];
+  for (const line of lines) {
+    const mNum = line.match(/^\s*\d+\.\s+([^\n:]{3,64})/);
+    const mMd = line.match(/^\s*#{1,3}\s+([^\n:]{3,64})/);
+    const title = (mNum?.[1] || mMd?.[1] || "").trim().replace(/[*_`]+/g, "");
+    if (title && !headings.includes(title)) headings.push(title);
+    if (headings.length >= 8) break;
+  }
+  const steps =
+    headings.length >= 2
+      ? headings
+      : combined.trim().length > 100 || (Array.isArray(attachments) && attachments.length > 0)
+        ? [
+            "Analyze prompt & canvas context",
+            "Build layout & components",
+            "Apply styling, motion & responsive",
+          ]
+        : [];
+  return steps.map((title, idx) => ({
+    title,
+    status: idx === 0 ? "in_progress" : "pending",
+  }));
+}
+
 function applyPayloadToLiveCanvas(payload, preferredIds = []) {
   const st = useEditorStore.getState();
   if (!st.doc || st.previewVersionId || !payload) return null;
@@ -1048,6 +1222,7 @@ async function sendAiPrompt(
       url: a.url,
       dataUrl: a.kind === "image" ? a.dataUrl : undefined,
       svgText: a.kind === "svg" ? a.svgText : undefined,
+      textContent: a.kind === "text" ? a.textContent : undefined,
     })),
     createdAt: startedAt,
   };
@@ -1075,6 +1250,7 @@ async function sendAiPrompt(
     busyActionCount: 0,
     busyLayerCount: 0,
     busyTargetedLayers: targetedLayers,
+    busyPlan: [],
     historyExpanded: true,
     threadDrawerOpen: false,
   });
@@ -1192,6 +1368,7 @@ async function sendAiPrompt(
       busyStreamText: "",
       busyActionCount: 0,
       busyLayerCount: 0,
+      busyPlan: [],
     });
 
     const applyParsedAndBuildMessage = async (
@@ -1303,7 +1480,8 @@ async function sendAiPrompt(
     };
 
     try {
-      for (let round = 0; round < 4; round += 1) {
+      let cumulativeAppliedCount = 0;
+      for (let round = 0; round < 8; round += 1) {
         res = null;
         data = null;
         streamedRawContent = "";
@@ -1325,6 +1503,7 @@ async function sendAiPrompt(
             messages: loopMessages,
             attachments: round === 0 ? preparedAttachments : [],
             canvasContext: loopContext,
+            buildMode: sharedState.buildMode || "fast",
             needsTitle: round === 0 ? needsTitle : false,
             stream: true,
           }),
@@ -1352,6 +1531,7 @@ async function sendAiPrompt(
               return;
             }
             if (!evt || typeof evt !== "object") return;
+            resetIdleTimer();
 
             if (evt.type === "stage" && evt.stage) {
               updateShared({ busyStage: evt.stage });
@@ -1374,18 +1554,48 @@ async function sendAiPrompt(
               const visibleProse = extractLiveVisibleProse(streamedRawContent);
               const actionCount = (streamedRawContent.match(/"action"\s*:/g) || []).length;
               const layerCount = (
-                streamedRawContent.match(/"type"\s*:\s*"(?:frame|rect|ellipse|text|image|svg|shader|group|path)"/g) || []
+                streamedRawContent.match(/"type"\s*:\s*"(?:frame|rect|ellipse|text|image|video|svg|shader|group|path)"/g) || []
               ).length;
-              updateShared({
+              const nameMatches = [...streamedRawContent.matchAll(/"name"\s*:\s*"([^"]{2,36})"/g)];
+              const lastNames = nameMatches.slice(-2).map((m) => m[1]).filter(Boolean);
+              let parsedPlan = null;
+              const planMatch = streamedRawContent.match(/"plan"\s*:\s*(\[[\s\S]*?\])/);
+              if (planMatch) {
+                try {
+                  const arr = JSON.parse(planMatch[1]);
+                  if (Array.isArray(arr) && arr.length > 0) {
+                    parsedPlan = arr.map((t, i) => ({
+                      title: String(t || `Step ${i + 1}`),
+                      status: i < round ? "done" : i === round ? "in_progress" : "pending",
+                    }));
+                  }
+                } catch {
+                  // partial array still streaming
+                }
+              }
+              updateShared((prev) => ({
+                ...prev,
                 ...(thinkingEndedAt ? { busyThinkingEndedAt: thinkingEndedAt } : {}),
+                ...(parsedPlan
+                  ? { busyPlan: parsedPlan }
+                  : Array.isArray(prev.busyPlan) && prev.busyPlan.length > 0
+                    ? {
+                        busyPlan: prev.busyPlan.map((st, idx) => ({
+                          ...st,
+                          status: idx < round ? "done" : idx === round ? "in_progress" : "pending",
+                        })),
+                      }
+                    : {}),
                 busyStreamText: visibleProse,
                 busyActionCount: actionCount,
                 busyLayerCount: layerCount,
                 busyStage:
-                  actionCount > 0
-                    ? `Drafting ${actionCount} op${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` · ${layerCount} layers` : ""}…`
-                    : "Writing response…",
-              });
+                  lastNames.length > 0
+                    ? `Building ${lastNames.map((n) => `"${n}"`).join(", ")} (${layerCount} layers)…`
+                    : actionCount > 0
+                      ? `Drafting ${actionCount} op${actionCount === 1 ? "" : "s"}${layerCount > 0 ? ` · ${layerCount} layers` : ""}…`
+                      : "Writing response…",
+              }));
             } else if (evt.type === "done" || evt.type === "error") {
               data = evt;
             }
@@ -1395,7 +1605,6 @@ async function sendAiPrompt(
             const { value, done } = await reader.read();
             if (done) break;
             if (activeRequestId !== reqId) break;
-            resetIdleTimer();
             sseBuffer += decoder.decode(value, { stream: true });
             let nl = sseBuffer.indexOf("\n");
             while (nl !== -1) {
@@ -1511,6 +1720,60 @@ async function sendAiPrompt(
               {
                 role: "user",
                 text: `[System canvas verification failed: ${dryFailedSummary} Emit the corrected, complete \`\`\`json-canvas\`\`\` JSON block now using exact nodeIds/pageIds from canvasContext (for rewriting section contents inside an existing container frame, use "replace_children" or "patch_node" with "children").]`,
+              },
+            ];
+            thinkingEndedAt = null;
+            resetIdleTimer();
+            continue;
+          }
+
+          // Dynamic progressive multi-step build: apply completed step live to canvas and continue if requested
+          const hasMorePlanSteps =
+            Array.isArray(sharedState.busyPlan) && round + 1 < sharedState.busyPlan.length;
+          const proseAsksContinue = /say\s+continue|step\s+\d+\s+is\s+live|continue\s+for\s+step/i.test(
+            check.displayText || "",
+          );
+          const shouldContinue =
+            Boolean(check.canvasPayload?.continueBuilding) || (hasMorePlanSteps && proseAsksContinue);
+          if (shouldContinue && hasMutatingOps && round < 7) {
+            const stepApplied = await applyParsedAndBuildMessage(
+              data.reply,
+              roundThinking,
+              thinkingStartedAt && thinkingEndedAt ? thinkingEndedAt - thinkingStartedAt : 0,
+              data,
+            );
+            const stepOps = Number(stepApplied?.message?.appliedCount || 1);
+            cumulativeAppliedCount += stepOps;
+            const hint = String(check.canvasPayload.nextStepHint || "").trim();
+            updateShared((prev) => ({
+              ...prev,
+              busyStage: `Applied step ${round + 1} (${cumulativeAppliedCount} ops total) · Continuing…`,
+              busyStreamText: "",
+              busyActionCount: 0,
+              busyLayerCount: 0,
+              busyPlan: Array.isArray(prev.busyPlan) && prev.busyPlan.length > 0
+                ? prev.busyPlan.map((st, idx) => ({
+                    ...st,
+                    status: idx <= round ? "done" : idx === round + 1 ? "in_progress" : "pending",
+                  }))
+                : Array.isArray(check.canvasPayload.plan)
+                  ? check.canvasPayload.plan.map((t, idx) => ({
+                      title: String(t),
+                      status: idx <= round ? "done" : idx === round + 1 ? "in_progress" : "pending",
+                    }))
+                  : [],
+            }));
+            const latestAfterStep = useEditorStore.getState();
+            loopContext = {
+              ...buildCanvasContext(latestAfterStep),
+              ...(accumulatedInspected.length > 0 ? { inspectedNodes: accumulatedInspected } : {}),
+            };
+            loopMessages = [
+              ...loopMessages,
+              { role: "assistant", text: `[Step ${round + 1} applied to canvas (${stepOps} ops).]` },
+              {
+                role: "user",
+                text: `[Step ${round + 1} is now live on the canvas. Continue building the next sections${hint ? `: ${hint}` : ""}. Append to the existing root frameId/nodeId in canvasContext — do NOT recreate already-built sections. Set "continueBuilding": true if more steps remain, or false when complete.]`,
               },
             ];
             thinkingEndedAt = null;
@@ -1684,6 +1947,7 @@ async function sendAiPrompt(
       busyStreamText: "",
       busyActionCount: 0,
       busyLayerCount: 0,
+      busyPlan: [],
     });
   } finally {
     clearTimeout(stageTimer);
@@ -1938,6 +2202,7 @@ function ThinkingAccordion({
 }) {
   const [manualOpen, setManualOpen] = useState(null);
   const [elapsedSec, setElapsedSec] = useState("0.0s");
+  const [planOpen, setPlanOpen] = useState(true);
   const scrollBodyRef = useRef(null);
 
   const open = manualOpen !== null ? manualOpen : isStreaming;
@@ -2061,8 +2326,10 @@ function WorkingStatusBubble({
   actionCount = 0,
   layerCount = 0,
   targetedLayers = [],
+  plan = [],
 }) {
   const [elapsedSec, setElapsedSec] = useState("0.0s");
+  const [planOpen, setPlanOpen] = useState(true);
 
   useEffect(() => {
     if (!startedAt) return;
@@ -2102,6 +2369,67 @@ function WorkingStatusBubble({
         targetedLayers={targetedLayers}
       />
 
+      {Array.isArray(plan) && plan.length > 0 && (
+        <div className="rounded-lg border border-[var(--line)] bg-[var(--surface-content)] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setPlanOpen((v) => !v)}
+            className="w-full flex items-center justify-between px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-2)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span>Build Steps</span>
+              <span className="font-mono text-[10px] font-normal opacity-80">
+                {plan.filter((s) => s.status === "done").length}/{plan.length}
+              </span>
+            </span>
+            <ChevronDown
+              size={12}
+              className={`transition-transform duration-150 ${planOpen ? "" : "-rotate-90"}`}
+            />
+          </button>
+          {planOpen && (
+            <div className="px-2.5 pb-2 pt-0.5 space-y-1.5 border-t border-[var(--line)]/60">
+              {plan.map((step, idx) => {
+                const isDone = step.status === "done";
+                const isRunning = step.status === "in_progress";
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-center gap-2 text-[11px] leading-snug transition-opacity ${
+                      isDone ? "opacity-65" : isRunning ? "opacity-100" : "opacity-45"
+                    }`}
+                  >
+                    {isDone ? (
+                      <Check size={11} className="text-emerald-500 shrink-0" />
+                    ) : isRunning ? (
+                      <Loader2 size={11} className="animate-spin text-[var(--accent)] shrink-0" />
+                    ) : (
+                      <span className="w-2.5 h-2.5 rounded-full border border-[var(--text-2)]/60 shrink-0 inline-block ml-[0.5px]" />
+                    )}
+                    <span
+                      className={`truncate flex-1 ${
+                        isDone
+                          ? "text-[var(--text-2)] line-through"
+                          : isRunning
+                            ? "text-[var(--text-1)] font-medium"
+                            : "text-[var(--text-2)]"
+                      }`}
+                    >
+                      {step.title}
+                    </span>
+                    {isRunning && (
+                      <span className="text-[9.5px] text-[var(--accent)] font-medium shrink-0">
+                        Running…
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {streamText && (
         <div className="text-[var(--text-1)] pt-0.5">
           <FormattedAiText text={streamText} />
@@ -2124,6 +2452,7 @@ function ChatMessageList({
   busyActionCount = 0,
   busyLayerCount = 0,
   busyTargetedLayers = [],
+  busyPlan = [],
   settings = null,
   onReapplyCanvas,
   onInsertSvg,
@@ -2131,6 +2460,7 @@ function ChatMessageList({
 }) {
   const endRef = useRef(null);
   const [copiedId, setCopiedId] = useState(null);
+  const [expandedUserMsgs, setExpandedUserMsgs] = useState({});
   const availableModels = useMemo(
     () => (settings ? getAvailableModels(settings) : []),
     [settings],
@@ -2182,7 +2512,31 @@ function ChatMessageList({
                     {m.attachments.map((att) => {
                       const imgSrc = att.url || att.dataUrl;
                       if (att.kind === "image" && imgSrc) {
+                        if (att.kind === "text" && att.textContent) {
                         return (
+                          <button
+                            key={att.id}
+                            type="button"
+                            onClick={() =>
+                              updateShared({
+                                previewText: {
+                                  id: att.id,
+                                  name: att.name,
+                                  textContent: att.textContent,
+                                  editable: false,
+                                },
+                              })
+                            }
+                            title="Click to view pasted text"
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] hover:bg-[var(--surface-hover)] text-[11px] text-[var(--text-1)] cursor-pointer"
+                          >
+                            <Paperclip size={11} className="text-[var(--accent)]" />
+                            <span className="truncate max-w-[140px]">{att.name}</span>
+                            {att.sizeLabel && <span className="text-[10px] text-[var(--text-2)]">{att.sizeLabel}</span>}
+                          </button>
+                        );
+                      }
+                      return (
                           <button
                             key={att.id}
                             type="button"
@@ -2218,7 +2572,31 @@ function ChatMessageList({
                               draggable={false}
                               className="w-5 h-5 rounded object-cover shrink-0"
                             />
-                            <span className="truncate max-w-[120px]">{att.name}</span>
+                            <span className="truncate max-w-[100px]">{att.name}</span>
+                          </button>
+                        );
+                      }
+                      if (att.kind === "text" && att.textContent) {
+                        return (
+                          <button
+                            key={att.id}
+                            type="button"
+                            onClick={() =>
+                              updateShared({
+                                previewText: {
+                                  id: att.id,
+                                  name: att.name,
+                                  textContent: att.textContent,
+                                  editable: false,
+                                },
+                              })
+                            }
+                            title="Click to view pasted text"
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--surface-content)] hover:bg-[var(--surface-hover)] text-[11px] text-[var(--text-1)] cursor-pointer"
+                          >
+                            <Paperclip size={11} className="text-[var(--accent)]" />
+                            <span className="truncate max-w-[140px]">{att.name}</span>
+                            {att.sizeLabel && <span className="text-[10px] text-[var(--text-2)]">{att.sizeLabel}</span>}
                           </button>
                         );
                       }
@@ -2235,7 +2613,40 @@ function ChatMessageList({
                   </div>
                 )}
 
-                <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                {(() => {
+                  const txt = String(m.text || "");
+                  const isLong = txt.length > 220 || (txt.match(/\n/g) || []).length >= 4;
+                  const isExpanded = Boolean(expandedUserMsgs[m.id]);
+                  return (
+                    <>
+                      <div
+                        className={`relative whitespace-pre-wrap break-words ${
+                          isLong && !isExpanded ? "max-h-[84px] overflow-hidden" : ""
+                        }`}
+                      >
+                        {txt}
+                        {isLong && !isExpanded && (
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-[var(--surface-panel)] to-transparent" />
+                        )}
+                      </div>
+                      {isLong && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedUserMsgs((prev) => ({ ...prev, [m.id]: !isExpanded }))
+                          }
+                          className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                        >
+                          <span>{isExpanded ? "Show less" : "Show more"}</span>
+                          <ChevronDown
+                            size={11}
+                            className={`transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                          />
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           );
@@ -2526,6 +2937,7 @@ function ChatMessageList({
           actionCount={busyActionCount}
           layerCount={busyLayerCount}
           targetedLayers={busyTargetedLayers}
+          plan={busyPlan}
         />
       )}
 
@@ -2537,6 +2949,60 @@ function ChatMessageList({
 // ---------------------------------------------------------------------------
 // Bottom Model Selector (populated dynamically from active API keys)
 // ---------------------------------------------------------------------------
+
+function BuildModeMenu({ buildMode, onChange }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+  const isDeep = buildMode === "deep";
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setOpen(false);
+    };
+    window.addEventListener("mousedown", handleOutside);
+    return () => window.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11.5px] font-medium border transition-colors cursor-pointer bg-[var(--surface-content)] hover:bg-[var(--surface-hover)] border-[var(--line)] text-[var(--text-1)]"
+        title={isDeep ? "Deep Think: full reasoning for complex logic" : "Fast Build: low thinking cap + progressive sections"}
+      >
+        <span>{isDeep ? "Deep Think" : "Fast Build"}</span>
+        <ChevronDown size={11} className="text-[var(--text-2)]" />
+      </button>
+      {open && (
+        <div className="absolute bottom-full left-0 mb-1.5 z-50 w-52 rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-1 shadow-xl">
+          {[
+            { id: "fast", label: "Fast Build", desc: "Short thinking · live section-by-section" },
+            { id: "deep", label: "Deep Think", desc: "Full reasoning for complex specs" },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                onChange(opt.id);
+                setOpen(false);
+              }}
+              className={`w-full text-left rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer ${
+                buildMode === opt.id
+                  ? "bg-[var(--accent)]/12 text-[var(--accent)]"
+                  : "text-[var(--text-1)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              <div className="text-[11.5px] font-medium">{opt.label}</div>
+              <div className="text-[10px] text-[var(--text-2)] leading-snug">{opt.desc}</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ConfiguredModelMenu({ settings, onOpenSettings }) {
   const [open, setOpen] = useState(false);
@@ -2870,7 +3336,7 @@ export function AiChatFloating() {
     async (fileList) => {
       const picked = Array.from(fileList || []).filter((f) => {
         const n = f.name.toLowerCase();
-        return f.type.startsWith("image/") || n.endsWith(".svg");
+        return f.type.startsWith("image/") || n.endsWith(".svg") || n.endsWith(".txt") || n.endsWith(".md");
       });
       if (picked.length === 0) return;
       const processed = await Promise.all(
@@ -2889,7 +3355,7 @@ export function AiChatFloating() {
   const activeSettings = settings || loadAiSettings();
   const floatW = activeSettings.floatingWidth || 620;
   const hasMessages = Array.isArray(messages) && messages.length > 0;
-  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !busy;
+  const canSend = ((draft || "").trim().length > 0 || (attachments || []).length > 0) && !busy;
   const activeThread = getActiveThread({ threads, activeThreadId });
   const threadCount = threads?.length || 1;
 
@@ -3029,7 +3495,24 @@ export function AiChatFloating() {
                     ) : (
                       <Paperclip size={12} className="text-[#0D99FF]" />
                     )}
-                    <span className="truncate max-w-[120px]">{att.name}</span>
+                    <span
+                      onClick={() => {
+                        if (att.kind === "text") {
+                          updateShared({
+                            previewText: {
+                              id: att.id,
+                              name: att.name,
+                              textContent: att.textContent || "",
+                              editable: true,
+                            },
+                          });
+                        }
+                      }}
+                      title={att.kind === "text" ? "Click to view or edit text" : att.name}
+                      className={`truncate max-w-[120px] ${att.kind === "text" ? "cursor-pointer hover:text-[var(--accent)] underline decoration-dotted" : ""}`}
+                    >
+                      {att.name}
+                    </span>
                     {att.kind === "svg" && att.svgText && (
                       <button
                         type="button"
@@ -3072,7 +3555,30 @@ export function AiChatFloating() {
               onChange={(e) => updateShared({ draft: e.target.value })}
               onPaste={(e) => {
                 const items = Array.from(e.clipboardData?.files || []);
-                if (items.length > 0) handleFiles(items);
+                if (items.length > 0) {
+                  handleFiles(items);
+                  return;
+                }
+                const pasted = e.clipboardData?.getData("text/plain") || "";
+                if (pasted.length > 600 || (pasted.match(/\n/g) || []).length >= 10) {
+                  e.preventDefault();
+                  const nextIdx = (sharedState.attachments || []).filter((a) => a.kind === "text").length + 1;
+                  const lines = pasted.split(/\r?\n/).length;
+                  updateShared((prev) => ({
+                    ...prev,
+                    attachments: [
+                      ...prev.attachments,
+                      {
+                        id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                        kind: "text",
+                        name: `pasted-prompt-${nextIdx}.txt`,
+                        mimeType: "text/plain",
+                        sizeLabel: `${lines} lines · ${(pasted.length / 1024).toFixed(1)}KB`,
+                        textContent: pasted,
+                      },
+                    ],
+                  }));
+                }
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -3241,6 +3747,7 @@ export function AiChatSidebar() {
     busyActionCount,
     busyLayerCount,
     busyTargetedLayers,
+    busyPlan,
   } = useSharedAiState();
   const fileInputRef = useRef(null);
   const sidebarScrollRef = useRef(null);
@@ -3269,7 +3776,7 @@ export function AiChatSidebar() {
     async (fileList) => {
       const picked = Array.from(fileList || []).filter((f) => {
         const n = f.name.toLowerCase();
-        return f.type.startsWith("image/") || n.endsWith(".svg");
+        return f.type.startsWith("image/") || n.endsWith(".svg") || n.endsWith(".txt") || n.endsWith(".md");
       });
       if (picked.length === 0) return;
       const processed = await Promise.all(
@@ -3313,7 +3820,7 @@ export function AiChatSidebar() {
   const activeSettings = settings || loadAiSettings();
   const width = activeSettings.sidebarWidth || 360;
   const hasMessages = Array.isArray(messages) && messages.length > 0;
-  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !busy;
+  const canSend = ((draft || "").trim().length > 0 || (attachments || []).length > 0) && !busy;
   const activeThread = getActiveThread({ threads, activeThreadId });
   const threadCount = threads?.length || 1;
 
@@ -3444,6 +3951,7 @@ export function AiChatSidebar() {
               busyActionCount={busyActionCount}
               busyLayerCount={busyLayerCount}
               busyTargetedLayers={busyTargetedLayers}
+              busyPlan={busyPlan}
               settings={activeSettings}
               onReapplyCanvas={applyPayloadToLiveCanvas}
               onInsertSvg={insertSvgMarkupIntoCanvas}
@@ -3535,7 +4043,24 @@ export function AiChatSidebar() {
                 ) : (
                   <Paperclip size={11} className="text-indigo-400" />
                 )}
-                <span className="truncate max-w-[100px]">{att.name}</span>
+                <span
+                  onClick={() => {
+                    if (att.kind === "text") {
+                      updateShared({
+                        previewText: {
+                          id: att.id,
+                          name: att.name,
+                          textContent: att.textContent || "",
+                          editable: true,
+                        },
+                      });
+                    }
+                  }}
+                  title={att.kind === "text" ? "Click to view or edit text" : att.name}
+                  className={`truncate max-w-[110px] ${att.kind === "text" ? "cursor-pointer hover:text-[var(--accent)] underline decoration-dotted" : ""}`}
+                >
+                  {att.name}
+                </span>
                 {att.kind === "svg" && att.svgText && (
                   <button
                     type="button"
@@ -3598,7 +4123,7 @@ export function AiChatSidebar() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,.svg,image/svg+xml"
+                accept="image/*,.svg,image/svg+xml,.txt,.md"
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -3618,6 +4143,10 @@ export function AiChatSidebar() {
               <ConfiguredModelMenu
                 settings={activeSettings}
                 onOpenSettings={() => useEditorStore.getState().setAiSettingsOpen(true)}
+              />
+              <BuildModeMenu
+                buildMode={sharedState.buildMode || "fast"}
+                onChange={(m) => updateShared({ buildMode: m })}
               />
             </div>
 
@@ -3696,6 +4225,7 @@ export function AiSettingsHost() {
         isDbSynced={Boolean(status === "signed-in" && user?.id)}
       />
       <AiImagePreviewModal />
+      <AiTextPreviewModal />
     </>
   );
 }

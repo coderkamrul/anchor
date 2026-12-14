@@ -48,6 +48,9 @@ function postJsonNode(urlString, headers = {}, payloadObj = {}, timeoutMs = 4800
       (res) => {
         const chunks = [];
         res.on("data", (chunk) => chunks.push(chunk));
+        res.on("close", () => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
+        });
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
           let json = null;
@@ -111,7 +114,10 @@ function postStreamNode(
         if (!ok) {
           const errChunks = [];
           res.on("data", (c) => errChunks.push(c));
-          res.on("end", () => {
+          res.on("close", () => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
+        });
+        res.on("end", () => {
             const rawText = Buffer.concat(errChunks).toString("utf8");
             let data = null;
             try {
@@ -129,6 +135,21 @@ function postStreamNode(
 
         res.setEncoding("utf8");
         let buffer = "";
+        let chunkIdleTimer = null;
+        const resetChunkIdle = () => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
+          chunkIdleTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+              req.destroy();
+            } catch {
+              // ignore
+            }
+            reject(new Error("AI provider stream stalled (no data for 75s)"));
+          }, 75000);
+        };
+        resetChunkIdle();
         const handleLine = (line) => {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith("data:")) return;
@@ -143,6 +164,7 @@ function postStreamNode(
         };
 
         res.on("data", (chunk) => {
+          resetChunkIdle();
           buffer += chunk;
           let nlIdx = buffer.indexOf("\n");
           while (nlIdx !== -1) {
@@ -153,12 +175,17 @@ function postStreamNode(
           }
         });
         res.on("error", (err) => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
           if (!settled) {
             settled = true;
             reject(err);
           }
         });
+        res.on("close", () => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
+        });
         res.on("end", () => {
+          if (chunkIdleTimer) clearTimeout(chunkIdleTimer);
           if (buffer.trim()) handleLine(buffer);
           if (!settled) {
             settled = true;
@@ -313,10 +340,27 @@ function normalizeChatEndpoint(baseUrl) {
   return `${clean}/v1/chat/completions`;
 }
 
-function buildSystemPrompt(canvasContext, messages = []) {
+function buildSystemPrompt(canvasContext, messages = [], buildMode = "fast") {
   const uiUxGuidance = buildUiUxSkillGuidance(messages, canvasContext);
+  const modeGuidance =
+    buildMode === "fast"
+      ? [
+          "### Build Speed & Progressive Section Pipeline (FAST BUILD MODE):",
+          "- Keep internal thinking brief (under 15 seconds / concise bullets) and start emitting the ```json-canvas ... ``` block immediately.",
+          '- Always put `"plan": ["Step 1...", "Step 2...", ...]` right at the top of the `json-canvas` object (after `"summary"`) when building multi-step or multi-section designs so the UI displays live step progress.',
+          "- For large multi-section websites or long specs: build dynamically in clean steps of 1–3 sections per turn so each step appears live on the canvas right away.",
+          '  - On Step 1, create the Root Frame + Theme Tokens + Header + Hero (or first 1–2 sections), and set `"continueBuilding": true, "nextStepHint": "<remaining sections>"` at the top level of the `json-canvas` JSON.',
+          '  - On follow-up steps, append/patch into the existing root `frameId` from `canvasContext` (never duplicate earlier sections) and set `"continueBuilding": false` on the final step.',
+          "- AUTO SPEC-TO-ANCHOR TRANSLATION: If the user pastes a raw HTML/CSS/JS/Lenis/GSAP developer spec (e.g. `window.__s()`, custom JS hooks, workers), ignore raw JS debug hooks and immediately translate the visual layout, typography, colors, `video.scrollPlay` (`scrollPin`, `scrollSmooth`, `scrollStart`, `scrollEnd`), GSAP `animation` (`scroll-scrub`, `parallax-x`, `parallax-y`, `gsap-reveal`), `interactions`, and `bpOverrides` into Anchor's JSON canvas schema.",
+        ].join("\n")
+      : [
+          "### Build Mode (DEEP THINK MODE):",
+          "- Use thorough architectural planning when needed. Include `\"plan\": [\"Step 1...\", \"Step 2...\"]` at the top of `json-canvas` for multi-section builds. For very large multi-section sites, you may split into steps using `\"continueBuilding\": true, \"nextStepHint\": \"...\"` at the top level of `json-canvas` so each section batch applies cleanly without hitting token limits.",
+          "- AUTO SPEC-TO-ANCHOR TRANSLATION: Translate any pasted HTML/CSS/JS/Lenis/GSAP spec into Anchor's native JSON canvas schema (`video.scrollPlay`, GSAP `animation`, `interactions`, `bpOverrides`) and skip non-canvas JS debug hooks.",
+        ].join("\n");
   return [
     "You are an expert UI/UX & graphic design copilot inside Anchor Studio (a precision vector & web design canvas).",
+    modeGuidance,
     "CRITICAL RULE: You do NOT have hidden tool calls. The ONLY way Anchor Studio changes anything on the canvas is by parsing a ```json-canvas ... ``` block (or ```svg ... ``` block) inside your text reply. NEVER claim \"I've styled...\" or \"I've added...\" unless you output the actual ```json-canvas ... ``` JSON block in that same reply.",
     "When the user asks to create, design, modify, style, move, or delete elements on their canvas (or targets a selected layer like `@Desktop`), you MUST emit a ```json-canvas ... ``` block matching this schema:",
     "",
@@ -401,7 +445,11 @@ function buildSystemPrompt(canvasContext, messages = []) {
     '- Filters & Glassmorphism Blur: `"filters": { "blur": 0, "brightness": 100, "contrast": 100, "saturate": 100 }`, `"backdropFilters": { "blur": 16, "saturate": 160 }`, `"blendMode": "normal"|"multiply"|"screen"|"overlay"`, `"opacity": 0.95`.',
     "",
     "- If the user asks ONLY for a standalone vector icon or SVG artwork, you may output a ```svg ... ``` block containing valid `<svg viewBox=\"...\">...</svg>` markup.",
-    "- `canvasContext.selection` includes the COMPLETE selected frame subtree, `canvasContext.rootFrames` summarizes every frame on the active page (`id`, `name`, `w`, `h`, `colors`, `fonts`, shallow sections), `canvasContext.pages` lists all pages, `canvasContext.components` lists all reusable Components & their variations (`V1`, `V2`, ...), and `canvasContext.pageImages` lists real image assets/URLs across all frames on the page (reuse matching images via `image: { url, assetId, fit }`). For ANY new photo needed by a reference image or prompt that is NOT in `canvasContext.pageImages`, emit `type: \"image\"` with `image: { imageQuery: \"<descriptive 3-7 word photo search>\", fit: \"cover\" }` (or `fill: { kind: \"image\", imageQuery: \"<descriptive 3-7 word photo search>\", fit: \"cover\" }`). The app automatically fetches real matching public photos from the internet! NEVER invent fake `images.unsplash.com/photo-...` URLs or leave empty gray placeholder boxes where a reference has a photo.",
+    "- `canvasContext.selection` includes the COMPLETE selected frame subtree, `canvasContext.rootFrames` summarizes every frame on the active page (`id`, `name`, `w`, `h`, `colors`, `fonts`, shallow sections), `canvasContext.pages` lists all pages, `canvasContext.components` lists all reusable Components & their variations (`V1`, `V2`, ...), and `canvasContext.pageImages` lists real image assets/URLs across all frames on the page (reuse matching images via `image: { url, assetId, fit }`).",
+    "- **IMAGE vs SVG vs SHADER RULE (CRITICAL — NEVER PUT RANDOM PHOTOS IN DECORATIVE GRAPHICS):**",
+    '  1. Use `type: "image"` with `image: { imageQuery: "<3-7 word real photo search>", fit: "cover" }` **ONLY for genuine real-world photography** (portraits, products, architecture, food, nature scenes, editorial photos). NEVER invent fake `images.unsplash.com/photo-...` URLs.',
+    '  2. **NEVER use `imageQuery` for decorative abstract backgrounds, 3D glass waves/ribbons, blobs, geometric accents, icons, logos, or UI illustrations!** Stock photo search returns unrelated photos or watermarks for abstract queries. Instead, craft sleek **`type: "svg"`** vector curves with multi-stop `<linearGradient>`/`<radialGradient>` fills (or `type: "shader"` for fluid/mesh gradients).',
+    "- **REFERENCE SCREENSHOT FIDELITY:** When cloning a reference UI image, preserve its exact proportions, generous vertical whitespace (use `minHeight` + `justifyContent: \"space-between\"` or tall spacer frames so top headers/logos never collide with bottom composer panels), and give pill/badge buttons `w: \"fit\"`, `flexShrink: 0`, and `whiteSpace: \"nowrap\"` inside wide-enough containers (`>= 540px` for multi-pill rows) so button labels never wrap onto two lines.",
     "- ON-DEMAND FULL INSPECTION OF OTHER FRAMES & PAGES: `canvasContext.pages` lists EVERY page and screen in the file. Whenever you need complete deep layers, styles, text, or SVGs from **unselected frames, other pages, or all screens across the whole file**, emit ONLY `{ \"operations\": [{ \"action\": \"inspect_nodes\", \"nodeIds\": [\"<frameId>\", \"@FrameName\"], \"pageIds\": [\"<pageId>\", \"@PageName\", \"all\"], \"reason\": \"...\" }] }` inside ```json-canvas ... ``` (or `inspect_pages`). Anchor Studio immediately returns all requested subtrees inside `canvasContext.inspectedNodes` in an automatic follow-up turn.",
     "- CRITICAL COMPLETENESS & UPGRADE RULE: When asked to upgrade or redesign an existing section (e.g. `@Metrics & Logos Band 1920`), NEVER only change its outer container background or leave existing children untouched! Either emit `replace_children` with the full upgraded child tree OR explicit `patch_node` / `replace_node` operations covering the inner cards, text, and SVGs. Put each SVG in compact single-line `svgMarkup` inside `type: \"svg\"` with explicit numeric `w`, `h`, and `viewBox`. NEVER claim in prose or `summary` that visuals or SVGs were updated unless those exact elements were emitted inside `operations`.",
     "- CONTINUATION RULE: When the user asks to **Continue** after a truncated/partial generation, NEVER use `replace_children`, `replace_node`, or `delete_node` on the already-created frame or remove existing children! Keep every section from the first half 100% intact and ONLY **append** the remaining missing sections/children using `create_frame` (with `parentId` set to the existing container frame when adding inside it).",
@@ -516,6 +564,8 @@ function formatAttachmentsText(attachments = []) {
   for (const att of attachments) {
     if (att.kind === "svg" && att.svgText) {
       parts.push(`\n[Attached SVG file: ${att.name}]\n\`\`\`svg\n${att.svgText.slice(0, 24000)}\n\`\`\``);
+    } else if (att.kind === "text" && att.textContent) {
+      parts.push(`\n[Attached Text/Spec File: ${att.name}]\n\`\`\`text\n${att.textContent.slice(0, 60000)}\n\`\`\``);
     } else if (att.kind === "image") {
       parts.push(`\n[Attached Image: ${att.name}]`);
     }
@@ -817,6 +867,7 @@ async function callGemini({
   timeoutMs = 480000,
   stream = false,
   disableThinking = false,
+  buildMode = "fast",
   onThinkingDelta = null,
   onContentDelta = null,
   signal = null,
@@ -878,7 +929,14 @@ async function callGemini({
       const generationConfig = {
         temperature: 0.4,
         maxOutputTokens: maxTokens,
-        ...(withThoughts ? { thinkingConfig: { includeThoughts: true } } : {}),
+        ...(withThoughts
+          ? {
+              thinkingConfig: {
+                includeThoughts: true,
+                ...(buildMode === "fast" ? { thinkingBudget: 1024 } : {}),
+              },
+            }
+          : {}),
       };
       const res = await postStreamNode(
         endpoint,
@@ -1004,6 +1062,7 @@ async function invokeProvider({
   timeoutMs = 480000,
   stream = false,
   disableThinking = false,
+  buildMode = "fast",
   onThinkingDelta = null,
   onContentDelta = null,
   signal = null,
@@ -1032,6 +1091,7 @@ async function invokeProvider({
       timeoutMs,
       stream,
       disableThinking,
+      buildMode,
       onThinkingDelta,
       onContentDelta,
       signal,
@@ -1110,6 +1170,7 @@ export async function POST(request) {
       messages = [],
       attachments = [],
       canvasContext = null,
+      buildMode = "fast",
       needsTitle = false,
       stream = false,
     } = body;
@@ -1130,7 +1191,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "Messages array is empty." }, { status: 400 });
     }
 
-    const systemPrompt = buildSystemPrompt(canvasContext, validMessages);
+    const systemPrompt = buildSystemPrompt(canvasContext, validMessages, buildMode);
     const resolvedAttachments = await resolveAttachmentImages(
       attachments,
       request.url,
@@ -1161,6 +1222,7 @@ export async function POST(request) {
             attachments: resolvedAttachments,
             timeoutMs: 360000,
             stream: Boolean(emit),
+            buildMode,
             signal: request.signal,
             onThinkingDelta: emit
               ? (delta) => {
